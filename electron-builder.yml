@@ -1,0 +1,23 @@
+appId: app.checkpoint.companion
+productName: Checkpoint
+directories:
+  output: release
+  buildResources: resources
+files:
+  - out/**
+  - package.json
+extraResources:
+  - from: resources/icon.png
+    to: icon.png
+win:
+  target: [{ target: nsis, arch: [x64] }]
+  icon: resources/icon.png
+  # Lets the Windows installer be built from macOS/Linux without Wine (no exe metadata editing).
+  signAndEditExecutable: false
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  artifactName: Checkpoint-Setup-${version}.exe
+mac:
+  target: [dmg]
+  icon: resources/icon.png

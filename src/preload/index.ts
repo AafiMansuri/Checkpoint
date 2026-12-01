@@ -1,0 +1,33 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import type { AppState, CheckpointApi } from '../shared/types'
+
+const call = (ch: string) => (...args: unknown[]) => ipcRenderer.invoke(ch, ...args)
+
+const api: CheckpointApi = {
+  getState: call('getState') as CheckpointApi['getState'],
+  onState(cb) {
+    const fn = (_e: unknown, s: AppState) => cb(s)
+    ipcRenderer.on('state', fn)
+    return () => ipcRenderer.removeListener('state', fn)
+  },
+  setApiKey: call('setApiKey') as CheckpointApi['setApiKey'],
+  removeApiKey: call('removeApiKey') as CheckpointApi['removeApiKey'],
+  setProfile: call('setProfile') as CheckpointApi['setProfile'],
+  syncLibrary: call('syncLibrary') as CheckpointApi['syncLibrary'],
+  finishOnboarding: call('finishOnboarding') as CheckpointApi['finishOnboarding'],
+  updateSettings: call('updateSettings') as CheckpointApi['updateSettings'],
+  getLibrary: call('getLibrary') as CheckpointApi['getLibrary'],
+  suggest: call('suggest') as CheckpointApi['suggest'],
+  launchGame: call('launchGame') as CheckpointApi['launchGame'],
+  requestExtension: call('requestExtension') as CheckpointApi['requestExtension'],
+  getHistory: call('getHistory') as CheckpointApi['getHistory'],
+  exportEvents: call('exportEvents') as CheckpointApi['exportEvents'],
+  clearEvents: call('clearEvents') as CheckpointApi['clearEvents'],
+  submitFeedback: call('submitFeedback') as CheckpointApi['submitFeedback'],
+  simulateStart: call('simulateStart') as CheckpointApi['simulateStart'],
+  simulateStop: call('simulateStop') as CheckpointApi['simulateStop'],
+  resetAllData: call('resetAllData') as CheckpointApi['resetAllData'],
+  openExternal: call('openExternal') as CheckpointApi['openExternal']
+}
+
+contextBridge.exposeInMainWorld('checkpoint', api)

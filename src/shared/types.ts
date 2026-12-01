@@ -1,0 +1,151 @@
+// Types shared by the main process, preload and renderer.
+
+export interface Limits {
+  /** Daily limit in minutes on school/work nights (Sun–Thu). 0 = no daily limit. */
+  weekdayMinutes: number
+  /** Daily limit in minutes on Fri/Sat nights. 0 = no daily limit. */
+  weekendMinutes: number
+  /** Weekly budget in minutes (Mon–Sun). 0 = no weekly limit. */
+  weeklyMinutes: number
+  /** Warn this many minutes before a limit is reached. */
+  warnMinutes: number
+  /** Close the game automatically after the grace period. */
+  forceClose: boolean
+  /** Minutes to save and quit after the alarm starts. */
+  graceMinutes: number
+  /** How many 15-minute extensions are allowed per day. */
+  extensionsPerDay: number
+}
+
+export interface Settings {
+  steamId: string | null
+  personaName: string | null
+  avatarUrl: string | null
+  onboarded: boolean
+  limits: Limits
+  /** Opt-in local event log for user testing. */
+  eventLogEnabled: boolean
+  launchAtLogin: boolean
+}
+
+export interface Session {
+  id: string
+  appId: number
+  name: string
+  start: number // epoch ms
+  end: number | null // null while open
+  lastSeen: number // last tick we saw the game running
+  simulated?: boolean
+}
+
+export interface OwnedGame {
+  appId: number
+  name: string
+  playtimeForever: number // minutes
+  playtime2Weeks: number // minutes
+  lastPlayed: number // epoch seconds, 0 = unknown/never
+}
+
+export interface GameMeta {
+  appId: number
+  tags: string[] // top tags, most-voted first
+  genres: string[]
+  fetchedAt: number
+  source: 'steamspy' | 'store' | 'none'
+}
+
+export type AlarmPhase = 'none' | 'alarm' | 'closing' | 'done'
+
+export interface AppState {
+  settings: Settings
+  hasKey: boolean
+  keyEncryptionAvailable: boolean
+  isWindows: boolean
+  demoTools: boolean
+  running: { appId: number; name: string; since: number; simulated: boolean } | null
+  steamDetected: boolean // can we read Steam's running-game state on this OS?
+  usage: {
+    todayMinutes: number
+    weekMinutes: number
+    todayLimit: number | null // effective incl. extensions; null = unlimited
+    weekLimit: number | null
+    remainingMinutes: number | null // min of the two; null = unlimited
+    extensionsUsedToday: number
+    extensionsLeftToday: number
+    isWeekendRules: boolean
+  }
+  alarm: {
+    phase: AlarmPhase
+    startedAt: number | null
+    closeAt: number | null // when the game will be force-closed (if enabled)
+    reason: 'daily' | 'weekly' | null
+  }
+  library: {
+    count: number
+    lastSync: number | null
+    private: boolean
+    enrichDone: number
+    enrichTotal: number
+    error: string | null
+  }
+}
+
+export interface Suggestion {
+  appId: number
+  name: string
+  fitMinutes: [number, number] // typical session length range
+  score: number
+  reasons: string[]
+  style: string // e.g. "Quick runs", "Story chapter"
+}
+
+export interface DayTotal {
+  date: string // YYYY-MM-DD local
+  minutes: number
+}
+
+export interface HistoryData {
+  days: DayTotal[] // last 14 days, oldest first
+  topGames: { appId: number; name: string; minutes: number }[] // last 30 days
+  sessions: Session[] // most recent 30
+  insight: string | null
+}
+
+export interface LoggedEvent {
+  t: number
+  type: string
+  data?: Record<string, unknown>
+}
+
+export type Result<T> = { ok: true; value: T } | { ok: false; error: string; code?: string }
+
+export interface CheckpointApi {
+  getState(): Promise<AppState>
+  onState(cb: (s: AppState) => void): () => void
+  // onboarding / steam
+  setApiKey(key: string): Promise<Result<true>>
+  removeApiKey(): Promise<void>
+  setProfile(input: string): Promise<Result<{ steamId: string; personaName: string }>>
+  syncLibrary(): Promise<Result<{ count: number; private: boolean }>>
+  finishOnboarding(): Promise<void>
+  // settings
+  updateSettings(patch: Partial<Omit<Settings, 'limits'>> & { limits?: Partial<Limits> }): Promise<AppState>
+  // library & suggestions
+  getLibrary(): Promise<(OwnedGame & { meta: GameMeta | null })[]>
+  suggest(minutes: number): Promise<Suggestion[]>
+  launchGame(appId: number, fromSuggestion: boolean): Promise<void>
+  // alarm
+  requestExtension(phrase: string): Promise<Result<true>>
+  // history & testing
+  getHistory(): Promise<HistoryData>
+  exportEvents(): Promise<Result<string>>
+  clearEvents(): Promise<void>
+  submitFeedback(text: string): Promise<void>
+  simulateStart(appId: number): Promise<void>
+  simulateStop(): Promise<void>
+  resetAllData(): Promise<void>
+  openExternal(url: string): Promise<void>
+}
+
+export const EXTENSION_MINUTES = 15
+export const EXTENSION_PHRASE = 'I choose to keep playing'
