@@ -1,7 +1,7 @@
 {
   "name": "checkpoint",
   "productName": "Checkpoint",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A healthy gaming companion for your Steam library: playtime tracking, limits that hold, and suggestions that fit the time you have.",
   "main": "out/main/index.js",
   "author": "Checkpoint contributors",
