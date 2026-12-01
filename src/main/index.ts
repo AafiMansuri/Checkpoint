@@ -1,12 +1,14 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, powerMonitor, shell, Tray } from 'electron'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { EXTENSION_PHRASE, type AppState, type Limits, type Settings } from '../shared/types'
+import { EXTENSION_PHRASE, type AppState, type Limits, type PlayMode, type Settings } from '../shared/types'
 import * as engine from './engine'
 import { history } from './history'
 import { enrichLibrary, enrichProgress, setMetaListener } from './metadata'
 import { encryptionAvailable, hasKey, loadKey, removeKey, saveKey } from './secrets'
-import { getOwnedGames, resolveProfile, SteamError, validateKey } from './steam'
+import { getFamilySharedGames, getOwnedGames, resolveProfile, SteamError, validateKey } from './steam'
+import { installedApps, localPlaytime, steamRoot } from './localSteam'
+import { mergeLibrary } from './mergeLibrary'
 import { defaultSettings, events, flushAll, library, logEvent, metaCache, resetAll, sessions, settings } from './store'
 import { suggest } from './suggest'
 import { localDateKey } from './time'
@@ -55,7 +57,7 @@ function createMainWindow(): void {
     height: 760,
     minWidth: 900,
     minHeight: 640,
-    backgroundColor: '#0e1116',
+    backgroundColor: '#0B0A12',
     title: 'Checkpoint',
     icon: iconPath(),
     autoHideMenuBar: true,
@@ -92,7 +94,7 @@ function createAlarmWindow(): BrowserWindow {
     maximizable: false,
     skipTaskbar: false,
     alwaysOnTop: true,
-    backgroundColor: '#0e1116',
+    backgroundColor: '#0B0A12',
     title: "Checkpoint: Time's up",
     icon: iconPath(),
     show: false,
@@ -164,6 +166,9 @@ function buildState(): AppState {
     alarm: e.alarm,
     library: {
       count: lib.games.length,
+      ownedCount: lib.games.filter((g) => (g.source ?? 'owned') === 'owned').length,
+      sharedCount: lib.games.filter((g) => g.source === 'family').length,
+      familyApi: lib.familyApi ?? 'unknown',
       lastSync: lib.lastSync,
       private: lib.private,
       enrichDone: p.done,
@@ -229,9 +234,17 @@ async function syncLibrary() {
   if (!key || !steamId) return { ok: false as const, error: 'Add your API key and profile first.' }
   try {
     const r = await getOwnedGames(key, steamId)
-    library.set({ games: r.private ? library.get().games : r.games, lastSync: Date.now(), private: r.private })
+    // Family Sharing games aren't "owned", so the API skips them. Look in two more places.
+    const family = await getFamilySharedGames(key, steamId)
+    const root = await steamRoot()
+    const installed = root ? installedApps(root) : []
+    const local = root ? localPlaytime(root, steamId) : new Map()
+    const owned = r.private ? library.get().games.filter((g) => (g.source ?? 'owned') === 'owned') : r.games
+    const games = mergeLibrary(owned, family, installed, local, steamId)
+    const shared = games.filter((g) => g.source === 'family').length
+    library.set({ games, lastSync: Date.now(), private: r.private, familyApi: family ? 'ok' : 'unavailable' })
     lastLibraryError = null
-    logEvent('library_sync', { count: r.games.length, private: r.private })
+    logEvent('library_sync', { owned: r.games.length, shared, installedOnly: games.length - r.games.length - shared, private: r.private, familyApi: !!family, steamFolderFound: !!root })
     void enrichLibrary()
     broadcast()
     return { ok: true as const, value: { count: r.games.length, private: r.private } }
@@ -322,12 +335,26 @@ function registerIpc(): void {
       .map((g) => ({ ...g, meta: meta[g.appId] ?? null }))
       .sort((a, b) => b.lastPlayed - a.lastPlayed || b.playtimeForever - a.playtimeForever)
   })
-  ipcMain.handle('suggest', (_e, minutes: number) => {
+  ipcMain.handle('suggest', (_e, minutes: number, mode: PlayMode) => {
     const m = Math.max(5, Math.min(600, Math.round(Number(minutes) || 60)))
+    const pm: PlayMode = ['any', 'solo', 'friends', 'competitive'].includes(mode) ? mode : 'any'
     const metaMap = new Map(Object.values(metaCache.get().byId).map((x) => [x.appId, x]))
-    const out = suggest(m, library.get().games, metaMap, Date.now(), localDateKey(Date.now()))
-    logEvent('suggestions_shown', { minutes: m, appIds: out.map((s) => s.appId) })
+    const hidden = new Set(settings.get().hiddenGames)
+    const out = suggest(m, library.get().games, metaMap, Date.now(), localDateKey(Date.now()), { mode: pm, hidden })
+    logEvent('suggestions_shown', { minutes: m, mode: pm, appIds: out.map((s) => s.appId) })
     return out
+  })
+  ipcMain.handle('setHidden', (_e, appId: number, hidden: boolean) => {
+    const id = Math.floor(Number(appId))
+    if (!id) return
+    settings.update((s) => {
+      const set = new Set(s.hiddenGames)
+      if (hidden) set.add(id)
+      else set.delete(id)
+      s.hiddenGames = [...set]
+    })
+    logEvent(hidden ? 'suggestion_hidden' : 'suggestion_unhidden', { appId: id })
+    broadcast()
   })
   ipcMain.handle('launchGame', (_e, appId: number, fromSuggestion: boolean) => {
     const id = Math.floor(Number(appId))

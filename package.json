@@ -17,6 +17,8 @@
     "dist:mac": "npm run build && electron-builder --mac"
   },
   "devDependencies": {
+    "@fontsource/barlow": "5.2.8",
+    "@fontsource/chakra-petch": "5.2.7",
     "@types/node": "^20.17.9",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",

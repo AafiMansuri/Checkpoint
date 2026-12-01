@@ -1,7 +1,8 @@
+import clsx from 'clsx'
 import { Lightbulb } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { HistoryData } from '@shared/types'
-import { api, Card, fmtMin } from '../components/ui'
+import { api, fmtMin, GameArt, Label, PageTitle } from '../components/ui'
 
 export default function History() {
   const [h, setH] = useState<HistoryData | null>(null)
@@ -12,66 +13,110 @@ export default function History() {
     return () => clearInterval(t)
   }, [])
   if (!h) return null
-  const max = Math.max(60, ...h.days.map((d) => d.minutes))
+
   const total = h.days.reduce((a, d) => a + d.minutes, 0)
+  const played = h.days.filter((d) => d.minutes > 0).length
+  const longest = h.sessions.reduce((a, s) => Math.max(a, ((s.end ?? Date.now()) - s.start) / 60000), 0)
+  const max = Math.max(60, ...h.days.map((d) => d.minutes))
+  const rows = 10
+  const topMax = Math.max(1, ...h.topGames.map((g) => g.minutes))
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">History</h1>
-        <p className="text-dim">{fmtMin(total)} played in the last 14 days.</p>
-      </div>
+    <div>
+      <PageTitle
+        kicker="Last 14 days"
+        title="Logbook"
+        sub={
+          <span className="flex flex-wrap gap-x-6 gap-y-1">
+            <Stat k="Played" v={fmtMin(total)} />
+            <Stat k="Days played" v={`${played}/14`} />
+            <Stat k="Avg on a game day" v={fmtMin(played ? total / played : 0)} />
+            <Stat k="Longest session" v={fmtMin(longest)} />
+          </span>
+        }
+      />
+
       {h.insight && (
-        <Card className="flex items-center gap-3 border-accent/30 bg-accent/5">
-          <Lightbulb className="h-5 w-5 shrink-0 text-accent" />
-          <div className="text-sm">{h.insight}</div>
-        </Card>
-      )}
-      <Card>
-        <div className="mb-4 text-sm font-semibold">Last 14 days</div>
-        <div className="flex h-44 items-end gap-2">
-          {h.days.map((d) => {
-            const date = new Date(d.date + 'T12:00:00')
-            return (
-              <div key={d.date} className="group flex flex-1 flex-col items-center gap-2">
-                <div className="relative flex h-36 w-full items-end">
-                  <div className="w-full rounded-t-md bg-accent/70 transition group-hover:bg-accent" style={{ height: `${(d.minutes / max) * 100}%`, minHeight: d.minutes ? 3 : 0 }} />
-                  <div className="pointer-events-none absolute -top-6 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-panel2 px-1.5 py-0.5 text-[11px] opacity-0 group-hover:opacity-100">{fmtMin(d.minutes)}</div>
-                </div>
-                <div className="text-[11px] text-dim">{date.toLocaleDateString(undefined, { weekday: 'narrow' })}<br />{date.getDate()}</div>
-              </div>
-            )
-          })}
+        <div className="cut-sm mb-8 flex items-center gap-3 bg-plasma/10 px-4 py-3 text-[15px]">
+          <Lightbulb className="h-4 w-4 shrink-0 text-plasma" />
+          {h.insight}
         </div>
-      </Card>
-      <div className="grid grid-cols-2 gap-6">
-        <Card>
-          <div className="mb-3 text-sm font-semibold">Most played (30 days)</div>
-          {h.topGames.length === 0 && <div className="text-sm text-dim">Nothing tracked yet.</div>}
-          <div className="space-y-2">
-            {h.topGames.map((g) => (
-              <div key={g.appId} className="flex justify-between text-sm">
-                <span className="truncate">{g.name}</span>
-                <span className="tabular-nums text-dim">{fmtMin(g.minutes)}</span>
+      )}
+
+      <Label n="01">Daily playtime</Label>
+      <div className="flex gap-2">
+        {h.days.map((d, idx) => {
+          const date = new Date(d.date + 'T12:00:00')
+          const filled = d.minutes ? Math.max(1, Math.round((d.minutes / max) * rows)) : 0
+          const isToday = idx === h.days.length - 1
+          const weekend = date.getDay() === 0 || date.getDay() === 6
+          return (
+            <div key={d.date} className="group flex flex-1 flex-col items-center gap-2" title={`${date.toLocaleDateString()}: ${fmtMin(d.minutes)}`}>
+              <div className="text-[11px] text-mute opacity-0 tnum transition group-hover:opacity-100">{fmtMin(d.minutes)}</div>
+              <div className="flex w-full flex-col-reverse gap-[3px]">
+                {Array.from({ length: rows }, (_, i) => (
+                  <div key={i} className={clsx('h-3 w-full', i < filled ? (isToday ? 'bg-volt' : 'bg-plasma/80 group-hover:bg-plasma') : 'bg-edge/50')} />
+                ))}
+              </div>
+              <div className={clsx('label', isToday ? 'text-volt' : weekend ? 'text-mute' : 'text-faint')}>
+                {date.toLocaleDateString(undefined, { weekday: 'narrow' })}
+              </div>
+              <div className="-mt-1.5 text-[11px] text-faint tnum">{date.getDate()}</div>
+            </div>
+          )
+        })}
+      </div>
+
+      <div className="mt-10 grid grid-cols-2 gap-10">
+        <section>
+          <Label n="02">Most played · 30 days</Label>
+          {h.topGames.length === 0 && <div className="text-sm text-mute">Nothing tracked yet.</div>}
+          <div className="space-y-3">
+            {h.topGames.map((g, i) => (
+              <div key={g.appId} className="flex items-center gap-3">
+                <span className="w-5 font-display text-lg font-bold text-faint">{i + 1}</span>
+                <GameArt appId={g.appId} className="cut-xs h-10 w-[86px] shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex justify-between gap-2 text-sm">
+                    <span className="truncate font-medium">{g.name}</span>
+                    <span className="shrink-0 font-display font-semibold tnum">{fmtMin(g.minutes)}</span>
+                  </div>
+                  <div className="mt-1.5 h-1 bg-edge/60">
+                    <div className="h-full bg-plasma" style={{ width: `${(g.minutes / topMax) * 100}%` }} />
+                  </div>
+                </div>
               </div>
             ))}
           </div>
-        </Card>
-        <Card>
-          <div className="mb-3 text-sm font-semibold">Recent sessions</div>
-          {h.sessions.length === 0 && <div className="text-sm text-dim">Sessions appear here once you play something.</div>}
-          <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
-            {h.sessions.map((s) => (
-              <div key={s.id} className="flex justify-between gap-3 text-sm">
-                <span className="truncate">{s.name}{s.simulated && <span className="text-dim"> (sim)</span>}</span>
-                <span className="shrink-0 tabular-nums text-dim">
-                  {new Date(s.start).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} {new Date(s.start).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })} · {fmtMin(((s.end ?? Date.now()) - s.start) / 60000)}
-                </span>
-              </div>
-            ))}
+        </section>
+        <section>
+          <Label n="03">Session log</Label>
+          {h.sessions.length === 0 && <div className="text-sm text-mute">Sessions show up here once you play something.</div>}
+          <div className="max-h-80 overflow-y-auto pr-2">
+            {h.sessions.map((s) => {
+              const start = new Date(s.start)
+              return (
+                <div key={s.id} className="flex items-baseline gap-3 border-b border-edge/50 py-2 text-sm last:border-0">
+                  <span className="w-24 shrink-0 font-display text-xs text-faint tnum">
+                    {start.toLocaleDateString(undefined, { month: 'short', day: '2-digit' })} {start.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false })}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">{s.name}{s.simulated && <span className="text-faint"> · sim</span>}</span>
+                  <span className="shrink-0 font-display font-semibold tnum">{fmtMin(((s.end ?? Date.now()) - s.start) / 60000)}</span>
+                </div>
+              )
+            })}
           </div>
-        </Card>
+        </section>
       </div>
     </div>
+  )
+}
+
+function Stat({ k, v }: { k: string; v: string }) {
+  return (
+    <span>
+      <span className="text-faint">{k} </span>
+      <span className="font-display font-semibold text-ink">{v}</span>
+    </span>
   )
 }

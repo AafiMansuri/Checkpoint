@@ -1,124 +1,210 @@
-import { Gamepad2, Sparkles } from 'lucide-react'
-import type { AppState } from '@shared/types'
-import { api, Button, Card, fmtMin, GameImage, Notice, Ring, useNow } from '../components/ui'
+import clsx from 'clsx'
+import { ChevronRight, Play as PlayIcon, Sparkles } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { isLikelyGame } from '@shared/modes'
+import type { AppState, DayTotal, GameMeta, OwnedGame } from '@shared/types'
+import { api, Button, fmtClock, fmtMin, GameArt, Label, Notice, SegmentBar, Tokens, useNow } from '../components/ui'
+
+type Game = OwnedGame & { meta: GameMeta | null }
 
 function greeting(): string {
   const h = new Date().getHours()
-  return h < 5 ? 'Late one tonight' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
+  return h < 5 ? 'Late session' : h < 12 ? 'Morning' : h < 18 ? 'Afternoon' : 'Evening'
 }
 
 export default function Home({ state, goPlay, goSettings }: { state: AppState; goPlay: (m?: number) => void; goSettings: () => void }) {
   const now = useNow(1000)
   const u = state.usage
+  const lim = state.settings.limits
   const rem = u.remainingMinutes
-  const weekFrac = u.weekLimit ? u.weekMinutes / u.weekLimit : 0
-  const tone = rem === null ? 'accent' : rem <= 0 ? 'danger' : rem <= state.settings.limits.warnMinutes ? 'warn' : 'accent'
+  const [lastGame, setLastGame] = useState<Game | null>(null)
+  const [week, setWeek] = useState<DayTotal[]>([])
+
+  useEffect(() => {
+    void api.getLibrary().then((all) => {
+      const g = all.filter((x) => isLikelyGame(x, x.meta) && !state.settings.hiddenGames.includes(x.appId))
+      setLastGame(g.find((x) => x.lastPlayed > 0) ?? g[0] ?? null)
+    })
+  }, [state.library.count])
+  useEffect(() => {
+    void api.getHistory().then((h) => setWeek(h.days.slice(-7)))
+  }, [Math.floor(u.todayMinutes)])
+
+  const tone = rem === null ? 'volt' : rem <= 0 ? 'hot' : rem <= lim.warnMinutes ? 'warn' : 'volt'
+  const toneText = tone === 'hot' ? 'text-hot' : tone === 'warn' ? 'text-warn' : 'text-volt'
+  const limit = u.todayLimit ?? u.weekLimit
+  const segs = limit ? Math.min(24, Math.max(6, Math.round(limit / 15))) : 20
   const sessionMin = state.running ? (now - state.running.since) / 60000 : 0
+  const secs = state.running ? Math.floor(((now - state.running.since) / 1000) % 60) : 0
+  const heroId = state.running?.appId ?? lastGame?.appId
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">{greeting()}{state.settings.personaName ? `, ${state.settings.personaName}` : ''}</h1>
-        <p className="text-dim">
-          {u.isWeekendRules ? 'Weekend rules tonight.' : 'School-night rules tonight.'}{' '}
-          {u.extensionsLeftToday > 0 ? `${u.extensionsLeftToday} extension${u.extensionsLeftToday === 1 ? '' : 's'} available if you need one.` : 'No extensions left today.'}
-        </p>
-      </div>
+    <div className="space-y-8">
+      <Notices state={state} goSettings={goSettings} />
 
-      <StatusNotices state={state} goSettings={goSettings} />
-
-      <div className="grid grid-cols-5 gap-6">
-        <Card className="col-span-3 flex items-center gap-8 p-7">
-          <Ring value={rem === null ? 1 : rem / Math.max(1, u.todayLimit ?? u.weekLimit ?? 1)} tone={tone} size={200}>
-            <div className="text-4xl font-bold tabular-nums">{rem === null ? '∞' : fmtMin(Math.max(0, rem))}</div>
-            <div className="mt-1 text-sm text-dim">{rem === null ? 'no limit set' : rem > 0 ? 'left today' : 'limit reached'}</div>
-          </Ring>
-          <div className="flex-1 space-y-5">
-            <Meter label="Today" used={u.todayMinutes} limit={u.todayLimit} />
-            <Meter label="This week" used={u.weekMinutes} limit={u.weekLimit} frac={weekFrac} />
-            {u.extensionsUsedToday > 0 && (
-              <div className="text-xs text-dim">Includes {u.extensionsUsedToday} extension{u.extensionsUsedToday === 1 ? '' : 's'} (+{u.extensionsUsedToday * 15}m) today.</div>
+      {/* Hero: the game you're in, or the one you were last in */}
+      <section className="cut relative min-h-[300px] overflow-hidden bg-panel">
+        {heroId && <GameArt appId={heroId} kind="hero" className="absolute inset-0" />}
+        <div className="absolute inset-0 bg-gradient-to-r from-void via-void/85 to-void/20" />
+        <div className="scanlines absolute inset-0 opacity-40" />
+        <div className="relative grid min-h-[300px] grid-cols-[1fr_auto] gap-10 p-9">
+          <div className="flex flex-col">
+            {state.running ? (
+              <>
+                <div className="label flex items-center gap-2 text-volt">
+                  <span className="h-2 w-2 animate-blink bg-volt" />Now playing{state.running.simulated && ' · simulated'}
+                </div>
+                <h2 className="mt-3 max-w-xl font-display text-5xl font-bold uppercase leading-[0.95]">{state.running.name}</h2>
+                <div className="mt-auto pt-8">
+                  <div className="label text-faint">This session</div>
+                  <div className="font-display text-4xl font-semibold tnum">
+                    {fmtClock(sessionMin)}<span className="text-2xl text-faint">:{String(secs).padStart(2, '0')}</span>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="label text-plasma">{greeting()}{state.settings.personaName ? `, ${state.settings.personaName}` : ''}</div>
+                {lastGame ? (
+                  <>
+                    <div className="label mt-5 text-faint">Pick up where you left off</div>
+                    <h2 className="mt-2 max-w-xl font-display text-5xl font-bold uppercase leading-[0.95]">{lastGame.name}</h2>
+                    <div className="mt-2 text-sm text-mute">{fmtMin(lastGame.playtimeForever)} played{lastGame.lastPlayed ? ` · last ${new Date(lastGame.lastPlayed * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : ''}</div>
+                    <div className="mt-auto flex gap-3 pt-8">
+                      <Button size="lg" onClick={() => api.launchGame(lastGame.appId, false)} disabled={rem !== null && rem <= 0}>
+                        <PlayIcon className="h-4 w-4 fill-current" />Continue
+                      </Button>
+                      <Button size="lg" variant="secondary" onClick={() => goPlay(rem !== null && rem > 5 ? Math.floor(rem) : undefined)}>
+                        <Sparkles className="h-4 w-4" />Something else
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <h2 className="mt-5 font-display text-5xl font-bold uppercase leading-[0.95]">Ready when<br />you are</h2>
+                    <div className="mt-auto pt-8"><Button size="lg" onClick={() => goPlay()}>Find a game</Button></div>
+                  </>
+                )}
+              </>
             )}
           </div>
-        </Card>
 
-        <Card className="col-span-2 flex flex-col overflow-hidden p-0">
-          {state.running ? (
-            <>
-              <GameImage appId={state.running.appId} className="h-28 w-full" />
-              <div className="flex flex-1 flex-col p-5">
-                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-good">
-                  <span className="h-2 w-2 animate-pulse rounded-full bg-good" />Now playing{state.running.simulated && ' (simulated)'}
-                </div>
-                <div className="mt-1 truncate text-lg font-semibold">{state.running.name}</div>
-                <div className="mt-auto pt-3 text-sm text-dim">This session: <span className="font-semibold tabular-nums text-ink">{fmtMin(sessionMin)}</span></div>
-              </div>
-            </>
-          ) : (
-            <div className="flex flex-1 flex-col p-6">
-              <Sparkles className="h-6 w-6 text-accent" />
-              <div className="mt-3 text-lg font-semibold">Got some time?</div>
-              <p className="mt-1 text-sm text-dim">Tell Checkpoint how long you have and get a few picks from your library that fit.</p>
-              <div className="mt-auto flex flex-wrap gap-2 pt-4">
-                {rem !== null && rem > 5 && <Button onClick={() => goPlay(Math.floor(rem))}><Gamepad2 className="h-4 w-4" />Use my {fmtMin(rem)}</Button>}
-                <Button variant={rem !== null && rem > 5 ? 'secondary' : 'primary'} onClick={() => goPlay()}>Find a game</Button>
-              </div>
+          {/* Time left: the energy bar */}
+          <div className="cut-sm flex w-[310px] flex-col justify-end self-end bg-void/80 p-5 backdrop-blur-sm">
+            <div className="label text-faint">{rem === null ? 'No limit tonight' : rem > 0 ? 'Time left tonight' : 'Limit reached'}</div>
+            <div className={clsx('font-display text-[72px] font-bold leading-none tnum', toneText)}>
+              {rem === null ? '∞' : fmtClock(Math.max(0, rem))}
+            </div>
+            {limit !== null && <SegmentBar className="mt-4" value={rem === null ? 1 : Math.max(0, rem) / limit} segments={segs} tone={tone} height="h-4" />}
+            <div className="mt-2 flex justify-between text-xs text-mute">
+              <span>{fmtMin(u.todayMinutes)} played</span>
+              {u.todayLimit !== null && <span>of {fmtMin(u.todayLimit)}</span>}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div className="grid grid-cols-[1.3fr_1fr] gap-10">
+        <section>
+          <Label n="01" right={<span className="text-xs text-mute">{fmtMin(u.weekMinutes)}{u.weekLimit ? ` / ${fmtMin(u.weekLimit)}` : ''}</span>}>This week</Label>
+          <WeekStrip days={week} dailyLimit={u.todayLimit} />
+          {u.weekLimit !== null && (
+            <div className="mt-5">
+              <SegmentBar value={u.weekMinutes / u.weekLimit} segments={28} tone={u.weekMinutes >= u.weekLimit ? 'hot' : 'plasma'} height="h-2" />
+              <div className="mt-1.5 text-xs text-mute">{fmtMin(Math.max(0, u.weekLimit - u.weekMinutes))} left in your weekly budget</div>
             </div>
           )}
-        </Card>
+        </section>
+
+        <section>
+          <Label n="02">Tonight's rules</Label>
+          <dl className="divide-y divide-edge/60 text-sm">
+            <Row k="Rule set" v={u.isWeekendRules ? 'Weekend night' : 'School night'} />
+            <Row k="Daily limit" v={u.todayLimit === null ? 'None' : fmtMin(u.todayLimit)} />
+            <Row k="Heads-up" v={`${lim.warnMinutes} min before`} />
+            <Row k="Extensions" v={<span className="flex items-center gap-2"><Tokens total={lim.extensionsPerDay} left={u.extensionsLeftToday} /><span className="text-mute">{u.extensionsLeftToday} left</span></span>} />
+            <Row k="Auto-close" v={lim.forceClose ? `On · ${lim.graceMinutes} min to save` : 'Off'} />
+          </dl>
+          <button onClick={goSettings} className="label mt-3 flex items-center gap-1 text-faint hover:text-volt">Adjust <ChevronRight className="h-3 w-3" /></button>
+        </section>
       </div>
     </div>
   )
 }
 
-function Meter({ label, used, limit, frac }: { label: string; used: number; limit: number | null; frac?: number }) {
-  const f = frac ?? (limit ? used / limit : 0)
-  const color = f >= 1 ? 'bg-danger' : f >= 0.85 ? 'bg-warn' : 'bg-accent'
+function Row({ k, v }: { k: string; v: React.ReactNode }) {
   return (
-    <div>
-      <div className="flex items-baseline justify-between text-sm">
-        <span className="font-medium">{label}</span>
-        <span className="tabular-nums text-dim">
-          <span className="font-semibold text-ink">{fmtMin(used)}</span>{limit ? ` of ${fmtMin(limit)}` : ' played'}
-        </span>
-      </div>
-      <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-line">
-        <div className={`h-full rounded-full ${color} transition-all`} style={{ width: `${Math.min(100, f * 100)}%` }} />
-      </div>
+    <div className="flex items-center justify-between py-2.5">
+      <dt className="text-mute">{k}</dt>
+      <dd className="font-display font-semibold uppercase tracking-wide">{v}</dd>
     </div>
   )
 }
 
-function StatusNotices({ state, goSettings }: { state: AppState; goSettings: () => void }) {
+/** Mon–Sun columns of 15-minute blocks. */
+function WeekStrip({ days, dailyLimit }: { days: DayTotal[]; dailyLimit: number | null }) {
+  const today = new Date()
+  const dow = (today.getDay() + 6) % 7 // Mon = 0
+  const max = Math.max(dailyLimit ?? 0, 120, ...days.map((d) => d.minutes))
+  const rows = Math.min(12, Math.ceil(max / 15))
+  // Map the last 7 days onto Mon..Sun of the current week.
+  const byDate = new Map(days.map((d) => [d.date, d.minutes]))
+  const cols = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(today)
+    d.setDate(today.getDate() - dow + i)
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    return { label: d.toLocaleDateString(undefined, { weekday: 'short' }), minutes: i <= dow ? byDate.get(key) ?? 0 : null, isToday: i === dow }
+  })
+  return (
+    <div className="flex gap-3">
+      {cols.map((c) => {
+        const filled = c.minutes === null ? 0 : Math.ceil(c.minutes / (max / rows))
+        return (
+          <div key={c.label} className="flex flex-1 flex-col items-center gap-2">
+            <div className="flex w-full flex-col-reverse gap-[3px]">
+              {Array.from({ length: rows }, (_, i) => (
+                <div key={i} className={clsx('h-2.5 w-full', i < filled ? (c.isToday ? 'bg-volt' : 'bg-plasma/80') : c.minutes === null ? 'bg-edge/30' : 'bg-edge/70')} />
+              ))}
+            </div>
+            <div className={clsx('label', c.isToday ? 'text-volt' : 'text-faint')}>{c.label}</div>
+            <div className="text-[11px] text-mute tnum">{c.minutes === null ? '·' : fmtMin(c.minutes)}</div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function Notices({ state, goSettings }: { state: AppState; goSettings: () => void }) {
   const out = []
   if (!state.steamDetected && !state.running) {
     out.push(
       state.isWindows ? (
         <Notice key="steam" tone="info" title="Steam isn't running">Checkpoint starts tracking automatically when you launch a game through Steam.</Notice>
       ) : (
-        <Notice key="steam" tone="info" title="Live game detection works on Windows" action={state.demoTools ? <Button variant="secondary" onClick={goSettings}>Try a demo session</Button> : undefined}>
-          On this OS you can still browse suggestions{state.demoTools ? ', or simulate a session in Settings to see limits and the alarm in action' : ''}.
+        <Notice key="steam" tone="info" title="Live detection is Windows-only" action={state.demoTools ? <Button size="sm" variant="secondary" onClick={goSettings}>Try a demo session</Button> : undefined}>
+          You can still browse suggestions{state.demoTools ? ', or simulate a session in Settings to see limits and the alarm' : ''}.
         </Notice>
       )
     )
   }
   if (state.library.private) {
     out.push(
-      <Notice key="priv" tone="warn" title="Your Steam game details are private" action={<Button variant="secondary" onClick={() => api.syncLibrary()}>Check again</Button>}>
+      <Notice key="priv" tone="warn" title="Your Steam game details are private" action={<Button size="sm" variant="secondary" onClick={() => api.syncLibrary()}>Check again</Button>}>
         Suggestions need your library. In Steam privacy settings, set <b className="text-ink">Game details</b> to Public.{' '}
-        <button className="font-semibold text-accent hover:underline" onClick={() => api.openExternal('https://steamcommunity.com/my/edit/settings')}>Open privacy settings</button>
+        <button className="text-volt hover:underline" onClick={() => api.openExternal('https://steamcommunity.com/my/edit/settings')}>Open privacy settings</button>
       </Notice>
     )
   }
   if (state.library.error) {
     out.push(
-      <Notice key="err" tone="warn" title="Couldn't refresh your library" action={<Button variant="secondary" onClick={() => api.syncLibrary()}>Retry</Button>}>
+      <Notice key="err" tone="warn" title="Couldn't refresh your library" action={<Button size="sm" variant="secondary" onClick={() => api.syncLibrary()}>Retry</Button>}>
         {state.library.error} Tracking and limits keep working offline.
       </Notice>
     )
   }
   if (!state.hasKey) {
-    out.push(<Notice key="key" tone="warn" title="No API key saved" action={<Button variant="secondary" onClick={goSettings}>Add key</Button>}>Library and suggestions are paused until you add a key. Tracking still works.</Notice>)
+    out.push(<Notice key="key" tone="warn" title="No API key saved" action={<Button size="sm" variant="secondary" onClick={goSettings}>Add key</Button>}>Library and suggestions are paused until you add a key. Tracking still works.</Notice>)
   }
-  return out.length ? <div className="space-y-3">{out}</div> : null
+  return out.length ? <div className="space-y-2">{out}</div> : null
 }

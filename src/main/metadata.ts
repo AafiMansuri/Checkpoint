@@ -28,22 +28,33 @@ export async function enrichLibrary(): Promise<void> {
     const cache = metaCache.get().byId
     const todo = games.filter((g) => {
       const m = cache[g.appId]
-      return !m || Date.now() - m.fetchedAt > STALE_MS
+      // Missing, stale, or cached before play-mode categories were collected.
+      return !m || Date.now() - m.fetchedAt > STALE_MS || m.categories === undefined
     })
     progress = { done: games.length - todo.length, total: games.length }
     onChange()
-    for (const g of todo) {
+    let backoffs = 0
+    for (let i = 0; i < todo.length; i++) {
+      const g = todo[i]
       try {
-        const meta = await fetchGameMeta(g.appId)
+        const old = cache[g.appId]
+        const meta = await fetchGameMeta(g.appId, old && old.categories === undefined && Date.now() - old.fetchedAt <= STALE_MS ? old : undefined)
         metaCache.update((c) => {
           c.byId[g.appId] = meta
         })
+        backoffs = 0
       } catch (e) {
         if (e instanceof SteamError && e.code === 'offline') break // try again on next sync
+        if (e instanceof SteamError && e.code === 'rate_limited' && backoffs < 5) {
+          backoffs++
+          await sleep(60_000 * backoffs) // back off, then retry the same game
+          i--
+          continue
+        }
       }
       progress = { ...progress, done: progress.done + 1 }
       onChange()
-      await sleep(1100)
+      await sleep(1600) // stays under both SteamSpy's and the store's rate limits
     }
   } finally {
     running = false

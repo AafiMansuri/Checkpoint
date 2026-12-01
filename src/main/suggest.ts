@@ -1,7 +1,9 @@
 // Pure suggestion engine: "I have N minutes, what should I play?"
 // Each Steam tag maps to a rough session profile. A game's profile is a vote-rank-weighted
 // blend of its tags; we then score how well that fits the time available and mix in personal signals.
-import type { GameMeta, OwnedGame, Suggestion } from '../shared/types'
+import { isLikelyGame, modeLabels, modesFor } from '../shared/modes'
+export { isLikelyGame }
+import type { GameMeta, OwnedGame, PlayMode, Suggestion } from '../shared/types'
 
 interface Profile {
   min: number // minimum sensible commitment (minutes)
@@ -87,12 +89,6 @@ export const TAG_PROFILES: Record<string, Profile> = {
   MMO: P(60, 120, 240, 'A long MMO session')
 }
 
-const NOT_GAMES = new Set([
-  'Utilities', 'Software', 'Video Production', 'Design & Illustration', 'Animation & Modeling',
-  'Audio Production', 'Photo Editing', 'Benchmark', 'Web Publishing', 'Game Development', 'Software Training'
-])
-const NOT_GAME_NAME = /(dedicated server|soundtrack|\bSDK\b|\bdemo\b|test server|playtest|benchmark|wallpaper engine)/i
-
 const DEFAULT_PROFILE = P(30, 60, 120, 'A regular session')
 
 export function profileFor(meta: GameMeta | null): { profile: Profile; topTag: string | null; known: boolean } {
@@ -124,12 +120,6 @@ export function fitScore(available: number, p: Profile): number {
   return Math.max(0.45, 1 - 0.3 * Math.log(available / p.typical))
 }
 
-export function isLikelyGame(g: OwnedGame, meta: GameMeta | null): boolean {
-  if (NOT_GAME_NAME.test(g.name)) return false
-  if (meta && [...meta.tags, ...meta.genres].some((t) => NOT_GAMES.has(t))) return false
-  return true
-}
-
 function hours(min: number): string {
   if (min < 60) return `${Math.round(min)} min`
   const h = min / 60
@@ -144,50 +134,97 @@ function jitter(appId: number, dayKey: string): number {
   return ((h >>> 0) % 1000) / 1000
 }
 
+/** Extra minutes for matchmaking queues, loading and warm-up in online matches. */
+export const QUEUE_MINUTES = 10
+
+export interface SuggestOptions {
+  mode?: PlayMode
+  hidden?: Set<number>
+  count?: number
+}
+
 export function suggest(
   available: number,
   games: OwnedGame[],
   metaById: Map<number, GameMeta>,
   now: number,
   dayKey: string,
-  count = 5
+  opts: SuggestOptions = {}
 ): Suggestion[] {
+  const mode = opts.mode ?? 'any'
+  const count = opts.count ?? 5
   const nowSec = now / 1000
   const scored: Suggestion[] = []
   for (const g of games) {
+    if (opts.hidden?.has(g.appId)) continue
     const meta = metaById.get(g.appId) ?? null
     if (!isLikelyGame(g, meta)) continue
-    const { profile, topTag, known } = profileFor(meta)
+    const m = modesFor(meta)
+
+    // "Who's playing?" filter.
+    if (mode === 'solo' && !m.solo) continue
+    if (mode === 'friends' && !m.multiplayer) continue
+    if (mode === 'competitive' && !m.pvp) continue
+
+    let { profile, topTag, known } = profileFor(meta)
+    // Online matches come with queueing and loading time on top of the match itself.
+    if (m.matchmade && mode !== 'solo') {
+      profile = { ...profile, min: profile.min + QUEUE_MINUTES, typical: profile.typical + QUEUE_MINUTES, max: profile.max + QUEUE_MINUTES }
+    }
     const fit = fitScore(available, profile)
     let score = fit * (known ? 1 : 0.6)
-    const reasons: string[] = []
 
+    let sessionReason: string
     if (known && topTag) {
-      if (available < profile.min) reasons.push(`${topTag} sessions usually need ${profile.min}+ min`)
-      else reasons.push(`${topTag}: sessions usually run ${profile.min}–${profile.max} min, a good fit for ${available} min`)
+      if (available < profile.min) sessionReason = `${topTag} sessions usually need ${profile.min}+ min`
+      else sessionReason = `${topTag}: sessions usually run ${profile.min}–${profile.max} min, a good fit for ${available} min`
     } else {
-      reasons.push('No tags yet, so this is a rough guess on session length')
+      sessionReason = 'No tags yet, so this is a rough guess on session length'
     }
 
+    // How it's played, relative to who's playing.
+    let modeReason: string | null = null
+    if (m.matchmade && mode === 'any') {
+      // Unasked-for online matches are a poor fit for short windows: you can't pause or leave mid-match.
+      if (available < 60) {
+        score -= 0.35
+        modeReason = "Online matches can't be paused, which makes a short window risky"
+      } else score -= 0.1
+    } else if (m.matchmade && mode !== 'solo') {
+      modeReason = `Includes ~${QUEUE_MINUTES} min for queueing and warm-up`
+    }
+    if (m.needsOthers && mode === 'any') {
+      score -= 0.15
+      modeReason = modeReason ?? 'Needs other players to have fun'
+    }
+    if (mode === 'friends') {
+      if (m.coop) {
+        score += 0.15
+        modeReason = m.localCoop ? 'Co-op, including on one screen: easy to play together' : 'Co-op: team up with friends online'
+      } else if (m.pvp) modeReason = modeReason ?? 'Competitive: play with or against friends'
+    }
+    if (mode === 'solo' && !m.known) score -= 0.1 // can't confirm it has a single-player mode yet
+
+    let personalReason: string | null = null
     const daysSince = g.lastPlayed > 0 ? (nowSec - g.lastPlayed) / 86400 : null
     if (g.playtime2Weeks > 0) {
       score += 0.25
-      reasons.push(`You're into it lately: ${hours(g.playtime2Weeks)} in the last 2 weeks`)
+      personalReason = `You're into it lately: ${hours(g.playtime2Weeks)} in the last 2 weeks`
     } else if (g.playtimeForever >= 20 * 60) {
       score += 0.15
       const ago = daysSince !== null && daysSince > 60 ? `, last played ${Math.round(daysSince / 30)} months ago` : ''
-      reasons.push(`An old favorite: ${hours(g.playtimeForever)} played${ago}`)
+      personalReason = `An old favorite: ${hours(g.playtimeForever)} played${ago}`
     } else if (g.playtimeForever === 0) {
       if (profile.typical <= available && profile.min <= 45) {
         score += 0.1
-        reasons.push('From your backlog: you have never launched it')
+        personalReason = 'From your backlog: you have never launched it'
       } else {
         score -= 0.15
-        reasons.push('Never played, and new games take a while to get into')
+        personalReason = 'Never played, and new games take a while to get into'
       }
     } else if (g.playtimeForever < 120) {
       score += 0.05
-      reasons.push(`You only tried it briefly (${hours(g.playtimeForever)}), worth another look`)
+      personalReason = `You only tried it briefly (${hours(g.playtimeForever)}), worth another look`
     }
 
     score += jitter(g.appId, dayKey) * 0.08
@@ -196,8 +233,10 @@ export function suggest(
       name: g.name,
       fitMinutes: [profile.min, profile.max],
       score,
-      reasons: reasons.slice(0, 2),
-      style: profile.style
+      reasons: [sessionReason, modeReason, personalReason].filter((r): r is string => !!r),
+      style: profile.style,
+      modes: modeLabels(m),
+      shared: g.source === 'family'
     })
   }
 

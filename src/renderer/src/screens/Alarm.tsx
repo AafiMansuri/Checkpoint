@@ -1,7 +1,7 @@
 import { Check, ChevronDown, Save } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { EXTENSION_MINUTES, EXTENSION_PHRASE, type AppState } from '@shared/types'
-import { api, Button, fmtMin, Input, useNow } from '../components/ui'
+import { api, Button, fmtMin, Input, SegmentBar, Tokens, useNow } from '../components/ui'
 
 /**
  * A calm-but-insistent chime: two soft notes every few seconds, slowly getting a little louder
@@ -38,6 +38,8 @@ function useChime(active: boolean, startedAt: number | null) {
   }, [active, startedAt])
 }
 
+const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')}`
+
 export default function Alarm({ state }: { state: AppState }) {
   const now = useNow(250)
   const { alarm, usage, running } = state
@@ -57,22 +59,24 @@ export default function Alarm({ state }: { state: AppState }) {
 
   if (alarm.phase === 'done' || alarm.phase === 'none') {
     return (
-      <div className="drag flex h-full flex-col items-center justify-center bg-bg p-10 text-center">
-        <div className="flex h-24 w-24 items-center justify-center rounded-full bg-good/15">
-          <Check className="h-12 w-12 text-good" />
+      <div className="drag flex h-full flex-col items-center justify-center bg-void p-10 text-center">
+        <div className="cut flex h-24 w-24 items-center justify-center bg-volt text-void shadow-volt">
+          <Check className="h-12 w-12" strokeWidth={3} />
         </div>
-        <h1 className="mt-6 text-2xl font-bold">Nice stop.</h1>
-        <p className="mt-2 max-w-sm text-dim">You played the time you planned. Your progress is waiting for you next time.</p>
+        <div className="label mt-8 text-volt">Progress saved</div>
+        <h1 className="mt-2 font-display text-4xl font-bold uppercase">Nice stop.</h1>
+        <p className="mt-3 max-w-sm text-[15px] text-mute">You played the time you planned. Your game will be right where you left it.</p>
       </div>
     )
   }
 
-  const limitLabel = alarm.reason === 'weekly' ? `this week's ${fmtMin(usage.weekLimit)} budget` : `today's ${fmtMin(usage.todayLimit)} limit`
+  const limitLabel = alarm.reason === 'weekly' ? `this week's ${fmtMin(usage.weekLimit)} budget` : `tonight's ${fmtMin(usage.todayLimit)} limit`
   const closing = alarm.phase === 'closing'
   const msLeft = alarm.closeAt ? Math.max(0, alarm.closeAt - now) : null
   const graceTotal = alarm.closeAt && alarm.startedAt ? alarm.closeAt - alarm.startedAt : 1
-  const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')}`
   const overFor = alarm.startedAt ? now - alarm.startedAt : 0
+  const total = state.settings.limits.extensionsPerDay
+  const phraseOk = phrase.trim().toLowerCase() === EXTENSION_PHRASE.toLowerCase()
 
   const extend = async () => {
     setError(null)
@@ -81,58 +85,61 @@ export default function Alarm({ state }: { state: AppState }) {
   }
 
   return (
-    <div className="drag flex h-full flex-col bg-bg p-8">
-      <div className="flex flex-1 flex-col items-center text-center">
-        <div className="animate-glow relative mt-2 flex h-28 w-28 items-center justify-center rounded-full border-2 border-warn/60 bg-warn/10">
-          <Save className="animate-breathe h-12 w-12 text-warn" />
+    <div className="drag relative flex h-full flex-col overflow-hidden bg-void">
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(500px_300px_at_50%_0%,rgba(255,59,107,0.16),transparent)]" />
+      <div className="stripes relative flex h-8 items-center justify-between bg-hot/10 px-6">
+        <span className="label text-hot">Checkpoint · Limit reached</span>
+        <span className="label text-hot/70 tnum">+{mmss(overFor)}</span>
+      </div>
+
+      <div className="relative flex flex-1 flex-col items-center px-10 pt-9 text-center">
+        <div className="animate-pulse-ring cut flex h-20 w-20 items-center justify-center bg-hot/15 text-hot">
+          <Save className="h-9 w-9" />
         </div>
-        <h1 className="mt-6 text-3xl font-bold">{closing ? 'Closing your game…' : 'Time to save and quit'}</h1>
-        <p className="mt-2 max-w-md text-dim">
+        <h1 className="mt-6 font-display text-[40px] font-bold uppercase leading-none">{closing ? 'Closing game' : 'Save & quit'}</h1>
+        <p className="mt-3 max-w-md text-[15px] leading-relaxed text-mute">
           {closing
             ? 'Asking the game to close now, the same as clicking its X. If it shows a save prompt, you can still answer it.'
-            : <>You've reached {limitLabel}{running ? <> in <b className="text-ink">{running.name}</b></> : null}. Find a safe spot and save. There's no rush to the next fight.</>}
+            : <>You've reached {limitLabel}{running ? <> in <b className="text-ink">{running.name}</b></> : null}. Find a safe spot and save. No rush into the next fight.</>}
         </p>
 
         {msLeft !== null && !closing && (
-          <div className="mt-6 w-full max-w-sm">
-            <div className="flex items-baseline justify-between text-sm">
-              <span className="text-dim">Game closes automatically in</span>
-              <span className="text-2xl font-bold tabular-nums text-warn">{mmss(msLeft)}</span>
-            </div>
-            <div className="mt-2 h-2 overflow-hidden rounded-full bg-line">
-              <div className="h-full rounded-full bg-warn transition-[width] duration-200" style={{ width: `${(msLeft / graceTotal) * 100}%` }} />
-            </div>
+          <div className="mt-7 w-full max-w-sm">
+            <div className="label text-faint">Game closes in</div>
+            <div className="font-display text-6xl font-bold text-hot tnum">{mmss(msLeft)}</div>
+            <SegmentBar className="mt-3" value={msLeft / graceTotal} segments={20} tone="hot" height="h-3" />
           </div>
         )}
-        {msLeft === null && (
-          <div className="mt-6 text-sm text-dim">
-            The alarm keeps going until you close the game. <span className="tabular-nums">Over by {mmss(overFor)}</span>
-          </div>
-        )}
+        {msLeft === null && <div className="mt-7 text-sm text-mute">The chime keeps going until you close the game.</div>}
       </div>
 
-      <div className="no-drag mt-6 rounded-xl border border-line bg-panel p-4">
+      <div className="no-drag relative m-5 mt-6">
         {usage.extensionsLeftToday > 0 && !closing ? (
           !showExtend ? (
-            <button className="flex w-full items-center justify-between text-sm text-dim hover:text-ink" onClick={() => setShowExtend(true)}>
-              <span>Need {EXTENSION_MINUTES} more minutes? ({usage.extensionsLeftToday} extension{usage.extensionsLeftToday === 1 ? '' : 's'} left today)</span>
+            <button className="cut-sm flex w-full items-center justify-between bg-panel px-4 py-3 text-sm text-mute transition hover:bg-raise hover:text-ink" onClick={() => setShowExtend(true)}>
+              <span className="flex items-center gap-3">
+                <Tokens total={total} left={usage.extensionsLeftToday} />
+                Need {EXTENSION_MINUTES} more minutes to finish up?
+              </span>
               <ChevronDown className="h-4 w-4" />
             </button>
           ) : (
-            <div>
-              <div className="text-sm">
-                Extensions are for finishing what you're in the middle of. To confirm, type: <b className="text-ink">{EXTENSION_PHRASE}</b>
+            <div className="cut-sm bg-panel p-4">
+              <div className="text-sm text-mute">
+                Extensions are for finishing what you're in the middle of. To confirm, type <b className="text-ink">{EXTENSION_PHRASE}</b>
               </div>
               <div className="mt-3 flex gap-2">
                 <Input autoFocus value={phrase} onChange={(e) => setPhrase(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && extend()} placeholder={EXTENSION_PHRASE} onPaste={(e) => e.preventDefault()} />
-                <Button variant="secondary" className="shrink-0 whitespace-nowrap" onClick={extend} disabled={phrase.trim().toLowerCase() !== EXTENSION_PHRASE.toLowerCase()}>+{EXTENSION_MINUTES} min</Button>
+                <Button variant="plasma" className="shrink-0 whitespace-nowrap" onClick={extend} disabled={!phraseOk}>+{EXTENSION_MINUTES} min</Button>
               </div>
-              {error && <div className="mt-2 text-sm text-danger">{error}</div>}
-              <div className="mt-2 text-xs text-dim">Extensions used show up on your Home screen and in history.</div>
+              {error && <div className="mt-2 text-sm text-hot">{error}</div>}
+              <div className="mt-2 flex items-center gap-2 text-xs text-faint">
+                <Tokens total={total} left={usage.extensionsLeftToday} /> {usage.extensionsLeftToday} of {total} left today · shown on your Home screen
+              </div>
             </div>
           )
         ) : (
-          <div className="text-center text-sm text-dim">{closing ? 'Thanks for your patience.' : "No extensions left today. You've got this. See you tomorrow!"}</div>
+          <div className="py-3 text-center label text-faint">{closing ? 'Thanks for your patience' : 'No extensions left today · see you tomorrow'}</div>
         )}
       </div>
     </div>

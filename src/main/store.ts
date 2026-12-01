@@ -74,12 +74,13 @@ export const defaultSettings = (): Settings => ({
     extensionsPerDay: 2
   },
   eventLogEnabled: false,
-  launchAtLogin: false
+  launchAtLogin: false,
+  hiddenGames: []
 })
 
 export const settings = new JsonFile<Settings>('settings.json', defaultSettings)
 export const sessions = new JsonFile<{ list: Session[] }>('sessions.json', () => ({ list: [] }))
-export const library = new JsonFile<{ games: OwnedGame[]; lastSync: number | null; private: boolean }>(
+export const library = new JsonFile<{ games: OwnedGame[]; lastSync: number | null; private: boolean; familyApi?: 'ok' | 'unavailable' }>(
   'library.json',
   () => ({ games: [], lastSync: null, private: false })
 )

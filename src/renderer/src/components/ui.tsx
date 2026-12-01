@@ -11,8 +11,10 @@ export function fmtMin(min: number | null | undefined): string {
   return m % 60 ? `${h}h ${m % 60}m` : `${h}h`
 }
 
-export function headerImage(appId: number): string {
-  return `https://cdn.akamai.steamstatic.com/steam/apps/${appId}/header.jpg`
+/** "1:05" style clock from minutes. */
+export function fmtClock(min: number): string {
+  const m = Math.max(0, Math.floor(min))
+  return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`
 }
 
 /** Re-renders every `ms` so live timers tick. */
@@ -25,30 +27,167 @@ export function useNow(ms = 1000): number {
   return now
 }
 
-type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'warn'
-export function Button({ variant = 'primary', className, busy, children, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; busy?: boolean }) {
+// ---------- Game art ----------
+const CDN = 'https://cdn.akamai.steamstatic.com/steam/apps'
+const ART: Record<'header' | 'capsule' | 'hero', string[]> = {
+  header: ['header.jpg'],
+  capsule: ['library_600x900.jpg', 'header.jpg'],
+  hero: ['library_hero.jpg', 'header.jpg']
+}
+
+/** Steam art with a fallback chain (not every game has every image type). */
+export function GameArt({ appId, kind = 'header', className, children }: { appId: number; kind?: 'header' | 'capsule' | 'hero'; className?: string; children?: ReactNode }) {
+  const [step, setStep] = useState(0)
+  useEffect(() => setStep(0), [appId, kind])
+  const files = ART[kind]
+  const failed = step >= files.length
+  return (
+    // Callers that pass `absolute` position it themselves; otherwise it's a positioned box.
+    <div className={clsx('overflow-hidden bg-raise', !/\babsolute\b/.test(className ?? '') && 'relative', className)}>
+      {failed ? (
+        <div className="stripes absolute inset-0 flex items-center justify-center">
+          <span className="label text-faint">No art</span>
+        </div>
+      ) : (
+        <img
+          key={files[step]}
+          src={`${CDN}/${appId}/${files[step]}`}
+          onError={() => setStep((s) => s + 1)}
+          className={clsx('absolute inset-0 h-full w-full object-cover', kind === 'capsule' && step > 0 && 'scale-[1.9] blur-[1px]')}
+          alt=""
+          draggable={false}
+        />
+      )}
+      {children}
+    </div>
+  )
+}
+
+// ---------- Buttons ----------
+type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'plasma'
+export function Button({
+  variant = 'primary',
+  size = 'md',
+  className,
+  busy,
+  children,
+  ...p
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: 'sm' | 'md' | 'lg'; busy?: boolean }) {
   return (
     <button
       {...p}
       disabled={p.disabled || busy}
       className={clsx(
-        'inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 disabled:cursor-not-allowed disabled:opacity-50',
-        variant === 'primary' && 'bg-accent text-bg hover:brightness-110',
-        variant === 'secondary' && 'border border-line bg-panel2 text-ink hover:bg-line',
-        variant === 'ghost' && 'text-dim hover:bg-panel2 hover:text-ink',
-        variant === 'danger' && 'border border-danger/40 bg-danger/10 text-danger hover:bg-danger/20',
-        variant === 'warn' && 'bg-warn text-bg hover:brightness-110',
+        'cut-sm inline-flex items-center justify-center gap-2 font-display font-semibold uppercase tracking-wider transition duration-150 focus:outline-none focus-visible:brightness-125 disabled:cursor-not-allowed disabled:opacity-40',
+        size === 'sm' && 'px-3 py-1.5 text-[11px]',
+        size === 'md' && 'px-4 py-2 text-xs',
+        size === 'lg' && 'px-6 py-3 text-sm',
+        variant === 'primary' && 'bg-volt text-void hover:brightness-110 active:translate-y-px',
+        variant === 'plasma' && 'bg-plasma text-void hover:brightness-110 active:translate-y-px',
+        variant === 'secondary' && 'bg-raise text-ink hover:bg-edge',
+        variant === 'ghost' && 'text-mute hover:bg-raise hover:text-ink',
+        variant === 'danger' && 'bg-hot/15 text-hot hover:bg-hot/25',
         className
       )}
     >
-      {busy && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />}
+      {busy && <span className="h-3 w-3 animate-spin border-2 border-current border-t-transparent" />}
       {children}
     </button>
   )
 }
 
-export function Card({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={clsx('rounded-2xl border border-line bg-panel p-5', className)}>{children}</div>
+// ---------- Surfaces ----------
+/** A chamfered panel with a 1px frame. */
+export function Card({ className, inner, children, glow }: { className?: string; inner?: string; children: ReactNode; glow?: 'volt' | 'plasma' | 'hot' }) {
+  return (
+    <div
+      className={clsx(
+        'cut p-px',
+        glow === 'volt' ? 'bg-volt/50' : glow === 'plasma' ? 'bg-plasma/50' : glow === 'hot' ? 'bg-hot/60' : 'bg-edge',
+        className
+      )}
+    >
+      <div className={clsx('cut h-full bg-panel/95 p-5', inner)}>{children}</div>
+    </div>
+  )
+}
+
+/** Section label: "01 // TODAY". */
+export function Label({ n, children, className, right }: { n?: string; children: ReactNode; className?: string; right?: ReactNode }) {
+  return (
+    <div className={clsx('mb-3 flex items-center gap-3', className)}>
+      {n && <span className="label text-volt">{n}</span>}
+      <span className="label text-mute">{children}</span>
+      <span className="h-px flex-1 bg-gradient-to-r from-edge to-transparent" />
+      {right}
+    </div>
+  )
+}
+
+export function PageTitle({ kicker, title, sub, right }: { kicker: string; title: string; sub?: ReactNode; right?: ReactNode }) {
+  return (
+    <div className="mb-7 flex items-end justify-between gap-6">
+      <div>
+        <div className="label mb-1 text-plasma">{kicker}</div>
+        <h1 className="font-display text-[34px] font-bold uppercase leading-none tracking-wide">{title}</h1>
+        {sub && <p className="mt-2 text-[15px] text-mute">{sub}</p>}
+      </div>
+      {right}
+    </div>
+  )
+}
+
+export function Tag({ children, tone = 'dim' }: { children: ReactNode; tone?: 'dim' | 'volt' | 'plasma' | 'warn' | 'hot' }) {
+  return (
+    <span
+      className={clsx(
+        'cut-xs inline-flex items-center px-1.5 py-[3px] font-display text-[10px] font-semibold uppercase leading-none tracking-wider',
+        tone === 'dim' && 'bg-raise text-mute',
+        tone === 'volt' && 'bg-volt/15 text-volt',
+        tone === 'plasma' && 'bg-plasma/20 text-[#b8adff]',
+        tone === 'warn' && 'bg-warn/15 text-warn',
+        tone === 'hot' && 'bg-hot/15 text-hot'
+      )}
+    >
+      {children}
+    </span>
+  )
+}
+/** Back-compat alias. */
+export const Badge = ({ children, tone }: { children: ReactNode; tone?: 'dim' | 'accent' | 'warn' | 'good' | 'danger' }) => (
+  <Tag tone={tone === 'accent' ? 'plasma' : tone === 'good' ? 'volt' : tone === 'danger' ? 'hot' : tone === 'warn' ? 'warn' : 'dim'}>{children}</Tag>
+)
+
+export function Notice({ tone = 'info', title, children, action }: { tone?: 'info' | 'warn' | 'danger'; title: string; children?: ReactNode; action?: ReactNode }) {
+  const color = tone === 'info' ? 'bg-plasma' : tone === 'warn' ? 'bg-warn' : 'bg-hot'
+  return (
+    <div className="cut-sm relative flex items-start gap-4 bg-panel/90 py-3.5 pl-5 pr-4">
+      <span className={clsx('absolute inset-y-0 left-0 w-1', color)} />
+      <div className="flex-1">
+        <div className={clsx('font-display text-sm font-semibold uppercase tracking-wide', tone === 'info' ? 'text-[#b8adff]' : tone === 'warn' ? 'text-warn' : 'text-hot')}>{title}</div>
+        {children && <div className="mt-0.5 text-sm text-mute">{children}</div>}
+      </div>
+      {action && <div className="shrink-0 self-center">{action}</div>}
+    </div>
+  )
+}
+
+/**
+ * HUD energy bar made of segments. `value` is 0..1 of the bar that's filled.
+ */
+export function SegmentBar({ value, segments = 20, tone = 'volt', className, height = 'h-3' }: { value: number; segments?: number; tone?: 'volt' | 'warn' | 'hot' | 'plasma'; className?: string; height?: string }) {
+  const filled = Math.round(Math.max(0, Math.min(1, value)) * segments)
+  const on = tone === 'volt' ? 'bg-volt' : tone === 'warn' ? 'bg-warn' : tone === 'hot' ? 'bg-hot' : 'bg-plasma'
+  return (
+    <div className={clsx('flex gap-[3px]', className)}>
+      {Array.from({ length: segments }, (_, i) => (
+        <div
+          key={i}
+          className={clsx('flex-1 -skew-x-12 transition-colors duration-300', height, i < filled ? on : 'bg-edge/70', i < filled && i === filled - 1 && 'brightness-125')}
+        />
+      ))}
+    </div>
+  )
 }
 
 export function Input(p: InputHTMLAttributes<HTMLInputElement>) {
@@ -56,93 +195,58 @@ export function Input(p: InputHTMLAttributes<HTMLInputElement>) {
     <input
       {...p}
       className={clsx(
-        'w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-ink placeholder:text-dim/60 focus:border-accent focus:outline-none',
+        'cut-sm w-full border-0 bg-void px-3 py-2.5 text-sm text-ink outline-none ring-1 ring-inset ring-edge placeholder:text-faint focus:ring-volt',
         p.className
       )}
     />
   )
 }
 
-export function Badge({ children, tone = 'dim' }: { children: ReactNode; tone?: 'dim' | 'accent' | 'warn' | 'good' | 'danger' }) {
+export function Select({ value, onChange, children, className }: { value: string; onChange: (v: string) => void; children: ReactNode; className?: string }) {
   return (
-    <span
-      className={clsx(
-        'inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold',
-        tone === 'dim' && 'bg-panel2 text-dim',
-        tone === 'accent' && 'bg-accent/15 text-accent',
-        tone === 'warn' && 'bg-warn/15 text-warn',
-        tone === 'good' && 'bg-good/15 text-good',
-        tone === 'danger' && 'bg-danger/15 text-danger'
-      )}
-    >
-      {children}
-    </span>
-  )
-}
-
-export function Notice({ tone = 'info', title, children, action }: { tone?: 'info' | 'warn' | 'danger'; title: string; children?: ReactNode; action?: ReactNode }) {
-  return (
-    <div
-      className={clsx(
-        'flex items-start gap-4 rounded-xl border p-4',
-        tone === 'info' && 'border-accent/30 bg-accent/5',
-        tone === 'warn' && 'border-warn/30 bg-warn/5',
-        tone === 'danger' && 'border-danger/30 bg-danger/5'
-      )}
-    >
-      <div className="flex-1">
-        <div className={clsx('text-sm font-semibold', tone === 'info' ? 'text-accent' : tone === 'warn' ? 'text-warn' : 'text-danger')}>{title}</div>
-        {children && <div className="mt-1 text-sm text-dim">{children}</div>}
-      </div>
-      {action}
-    </div>
-  )
-}
-
-export function Ring({ value, size = 220, stroke = 16, tone = 'accent', children }: { value: number; size?: number; stroke?: number; tone?: 'accent' | 'warn' | 'danger'; children?: ReactNode }) {
-  const r = (size - stroke) / 2
-  const c = 2 * Math.PI * r
-  const v = Math.max(0, Math.min(1, value))
-  const color = tone === 'accent' ? '#4fd1c5' : tone === 'warn' ? '#f6ad55' : '#f56565'
-  return (
-    <div className="relative" style={{ width: size, height: size }}>
-      <svg width={size} height={size} className="-rotate-90">
-        <circle cx={size / 2} cy={size / 2} r={r} stroke="#2a323d" strokeWidth={stroke} fill="none" />
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          stroke={color}
-          strokeWidth={stroke}
-          fill="none"
-          strokeLinecap="round"
-          strokeDasharray={c}
-          strokeDashoffset={c * (1 - v)}
-          style={{ transition: 'stroke-dashoffset .6s ease, stroke .3s' }}
-        />
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center text-center">{children}</div>
+    <div className={clsx('relative', className)}>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="cut-sm h-full w-full cursor-pointer bg-void py-2.5 pl-3 pr-9 font-display text-xs font-semibold uppercase tracking-wider text-ink outline-none ring-1 ring-inset ring-edge focus:ring-volt"
+      >
+        {children}
+      </select>
+      <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-mute">▼</span>
     </div>
   )
 }
 
 export function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string }) {
   return (
-    <label className="flex cursor-pointer items-start justify-between gap-4 py-2">
+    <label className="flex cursor-pointer items-start justify-between gap-6 py-3">
       <div>
-        <div className="text-sm font-medium">{label}</div>
-        {hint && <div className="text-xs text-dim">{hint}</div>}
+        <div className="text-[15px] font-medium">{label}</div>
+        {hint && <div className="mt-0.5 text-[13px] text-mute">{hint}</div>}
       </div>
       <button
         type="button"
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={clsx('relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition', checked ? 'bg-accent' : 'bg-line')}
+        className={clsx('cut-xs relative mt-0.5 flex h-6 w-12 shrink-0 items-center px-1 transition', checked ? 'bg-volt/20' : 'bg-raise')}
       >
-        <span className={clsx('absolute top-0.5 h-5 w-5 rounded-full bg-white transition', checked ? 'left-[22px]' : 'left-0.5')} />
+        <span className={clsx('cut-xs h-4 w-5 transition-all', checked ? 'translate-x-5 bg-volt' : 'translate-x-0 bg-faint')} />
       </button>
     </label>
+  )
+}
+
+function NumBox({ value, onChange, min = 0, max }: { value: number; onChange: (v: number) => void; min?: number; max?: number }) {
+  return (
+    <input
+      type="number"
+      min={min}
+      max={max}
+      value={value}
+      onChange={(e) => onChange(Number(e.target.value) || 0)}
+      className="cut-xs w-14 bg-void px-2 py-1.5 text-right font-display text-sm font-semibold tnum outline-none ring-1 ring-inset ring-edge focus:ring-volt"
+    />
   )
 }
 
@@ -152,39 +256,54 @@ export function MinutesField({ label, hint, value, onChange, max = 1440, allowOf
   const m = value % 60
   const set = (hh: number, mm: number) => onChange(Math.max(0, Math.min(max, hh * 60 + mm)))
   return (
-    <div className="py-2">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <div className="text-sm font-medium">{label}</div>
-          {hint && <div className="text-xs text-dim">{hint}</div>}
-        </div>
-        <div className="flex items-center gap-1.5">
-          <input
-            type="number"
-            min={0}
-            value={h}
-            onChange={(e) => set(Number(e.target.value) || 0, m)}
-            className="w-16 rounded-lg border border-line bg-bg px-2 py-1.5 text-right text-sm focus:border-accent focus:outline-none"
-          />
-          <span className="text-xs text-dim">h</span>
-          <input
-            type="number"
-            min={0}
-            max={59}
-            value={m}
-            onChange={(e) => set(h, Math.min(59, Number(e.target.value) || 0))}
-            className="w-16 rounded-lg border border-line bg-bg px-2 py-1.5 text-right text-sm focus:border-accent focus:outline-none"
-          />
-          <span className="text-xs text-dim">m</span>
-        </div>
+    <div className="flex items-center justify-between gap-4 py-3">
+      <div>
+        <div className="text-[15px] font-medium">{label}</div>
+        <div className="mt-0.5 text-[13px] text-mute">{allowOff && value === 0 ? 'No limit' : hint}</div>
       </div>
-      {allowOff && value === 0 && <div className="mt-1 text-right text-xs text-dim">0 means no limit</div>}
+      <div className="flex items-center gap-1.5">
+        <NumBox value={h} onChange={(v) => set(v, m)} />
+        <span className="label text-faint">h</span>
+        <NumBox value={m} max={59} onChange={(v) => set(h, Math.min(59, v))} />
+        <span className="label text-faint">m</span>
+      </div>
     </div>
   )
 }
 
-export function GameImage({ appId, className }: { appId: number; className?: string }) {
-  const [failed, setFailed] = useState(false)
-  if (failed) return <div className={clsx('flex items-center justify-center bg-panel2 text-xs text-dim', className)}>No image</div>
-  return <img src={headerImage(appId)} onError={() => setFailed(true)} className={clsx('object-cover', className)} alt="" draggable={false} />
+export function NumberRow({ label, hint, value, onChange, min, max, suffix }: { label: string; hint?: string; value: number; onChange: (v: number) => void; min: number; max: number; suffix?: string }) {
+  return (
+    <div className="flex items-center justify-between gap-4 py-3">
+      <div>
+        <div className="text-[15px] font-medium">{label}</div>
+        {hint && <div className="mt-0.5 text-[13px] text-mute">{hint}</div>}
+      </div>
+      <div className="flex items-center gap-1.5">
+        <NumBox value={value} min={min} max={max} onChange={(v) => onChange(Math.max(min, Math.min(max, v)))} />
+        {suffix && <span className="label text-faint">{suffix}</span>}
+      </div>
+    </div>
+  )
+}
+
+/** Diamond tokens, e.g. extensions left. */
+export function Tokens({ total, left }: { total: number; left: number }) {
+  return (
+    <span className="inline-flex gap-1">
+      {Array.from({ length: total }, (_, i) => (
+        <span key={i} className={clsx('h-2.5 w-2.5 rotate-45', i < left ? 'bg-plasma' : 'bg-edge')} />
+      ))}
+    </span>
+  )
+}
+
+/** The app's mark: a cut square with a check. */
+export function Logo({ size = 32 }: { size?: number }) {
+  return (
+    <div className="cut-sm flex items-center justify-center bg-volt text-void" style={{ width: size, height: size }}>
+      <svg viewBox="0 0 24 24" style={{ width: size * 0.6, height: size * 0.6 }} fill="none" stroke="currentColor" strokeWidth={3.4} strokeLinecap="square">
+        <path d="M5 12.5l4.5 4.5L19 7.5" />
+      </svg>
+    </div>
+  )
 }

@@ -18,6 +18,7 @@ const api: CheckpointApi = {
   updateSettings: call('updateSettings') as CheckpointApi['updateSettings'],
   getLibrary: call('getLibrary') as CheckpointApi['getLibrary'],
   suggest: call('suggest') as CheckpointApi['suggest'],
+  setHidden: call('setHidden') as CheckpointApi['setHidden'],
   launchGame: call('launchGame') as CheckpointApi['launchGame'],
   requestExtension: call('requestExtension') as CheckpointApi['requestExtension'],
   getHistory: call('getHistory') as CheckpointApi['getHistory'],

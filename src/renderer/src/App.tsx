@@ -1,8 +1,7 @@
 import clsx from 'clsx'
-import { BarChart3, Gamepad2, Home as HomeIcon, Library as LibraryIcon, Settings as SettingsIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { AppState } from '@shared/types'
-import { api, fmtMin } from './components/ui'
+import { api, fmtMin, Logo } from './components/ui'
 import Alarm from './screens/Alarm'
 import History from './screens/History'
 import Home from './screens/Home'
@@ -22,76 +21,69 @@ function useAppState(): AppState | null {
   return s
 }
 
+const NAV: { id: Tab; label: string }[] = [
+  { id: 'home', label: 'Home' },
+  { id: 'play', label: 'What to play' },
+  { id: 'library', label: 'Library' },
+  { id: 'history', label: 'Logbook' },
+  { id: 'settings', label: 'Settings' }
+]
+
 export default function App() {
   const state = useAppState()
   const [tab, setTab] = useState<Tab>('home')
   const [playMinutes, setPlayMinutes] = useState<number | null>(null)
   const isAlarm = window.location.hash.startsWith('#/alarm')
 
-  if (!state) return <div className="flex h-full items-center justify-center text-dim">Loading…</div>
+  if (!state) return <div className="flex h-full items-center justify-center label text-mute">Loading…</div>
   if (isAlarm) return <Alarm state={state} />
   if (!state.settings.onboarded) return <Onboarding state={state} />
 
-  const nav: { id: Tab; label: string; icon: typeof HomeIcon }[] = [
-    { id: 'home', label: 'Home', icon: HomeIcon },
-    { id: 'play', label: 'What to play', icon: Gamepad2 },
-    { id: 'library', label: 'Library', icon: LibraryIcon },
-    { id: 'history', label: 'History', icon: BarChart3 },
-    { id: 'settings', label: 'Settings', icon: SettingsIcon }
-  ]
   const rem = state.usage.remainingMinutes
   const goPlay = (m?: number) => {
     setPlayMinutes(m ?? null)
     setTab('play')
   }
+  const remTone = rem === null ? 'text-mute' : rem <= 0 ? 'text-hot' : rem <= state.settings.limits.warnMinutes ? 'text-warn' : 'text-volt'
 
   return (
-    <div className="flex h-full">
-      <aside className="flex w-60 shrink-0 flex-col border-r border-line bg-panel/60 p-4">
-        <div className="mb-8 flex items-center gap-3 px-2 pt-2">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent/15 text-accent">
-            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
-          </div>
-          <div>
-            <div className="font-bold leading-tight">Checkpoint</div>
-            <div className="text-xs text-dim">Play well</div>
-          </div>
+    <div className="flex h-full flex-col">
+      <header className="relative z-10 flex h-16 shrink-0 items-center gap-8 border-b border-edge/80 bg-void/80 px-7 backdrop-blur">
+        <div className="flex items-center gap-3">
+          <Logo size={30} />
+          <div className="font-display text-lg font-bold uppercase tracking-[0.18em]">Checkpoint</div>
         </div>
-        <nav className="flex flex-col gap-1">
-          {nav.map((n) => (
+        <nav className="flex h-full items-stretch gap-1">
+          {NAV.map((n) => (
             <button
               key={n.id}
               onClick={() => (n.id === 'play' ? goPlay() : setTab(n.id))}
               className={clsx(
-                'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition',
-                tab === n.id ? 'bg-accent/10 text-accent' : 'text-dim hover:bg-panel2 hover:text-ink'
+                'relative px-3.5 font-display text-[13px] font-semibold uppercase tracking-wider transition',
+                tab === n.id ? 'text-ink' : 'text-faint hover:text-mute'
               )}
             >
-              <n.icon className="h-4 w-4" />
               {n.label}
+              {tab === n.id && <span className="absolute inset-x-3 bottom-0 h-[3px] bg-volt shadow-volt" />}
             </button>
           ))}
         </nav>
-        <div className="mt-auto rounded-xl border border-line bg-bg/60 p-3 text-xs">
-          {state.running ? (
-            <div className="flex items-center gap-2 text-good">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-good" />
-              <span className="truncate">Playing {state.running.name}</span>
+        <div className="ml-auto flex items-center gap-5">
+          {state.running && (
+            <div className="flex max-w-[220px] items-center gap-2">
+              <span className="h-2 w-2 animate-blink bg-volt" />
+              <span className="truncate text-sm text-mute">{state.running.name}</span>
             </div>
-          ) : (
-            <div className="text-dim">Not playing right now</div>
           )}
-          <div className="mt-1 text-dim">{rem === null ? 'No limit today' : rem > 0 ? `${fmtMin(rem)} left today` : 'Limit reached'}</div>
-        </div>
-        {state.settings.personaName && (
-          <div className="mt-3 flex items-center gap-2 px-2">
-            {state.settings.avatarUrl && <img src={state.settings.avatarUrl} className="h-6 w-6 rounded-full" alt="" />}
-            <span className="truncate text-xs text-dim">{state.settings.personaName}</span>
+          <div className="text-right">
+            <div className="label text-faint">{rem === null ? 'No limit' : rem > 0 ? 'Left today' : 'Limit'}</div>
+            <div className={clsx('font-display text-lg font-bold leading-none tnum', remTone)}>{rem === null ? '∞' : rem > 0 ? fmtMin(rem) : 'Reached'}</div>
           </div>
-        )}
-      </aside>
+          {state.settings.avatarUrl && <img src={state.settings.avatarUrl} className="cut-xs h-8 w-8" alt="" title={state.settings.personaName ?? ''} />}
+        </div>
+      </header>
       <main className="flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-5xl p-8">
+        <div key={tab} className="animate-rise mx-auto max-w-6xl px-8 py-8">
           {tab === 'home' && <Home state={state} goPlay={goPlay} goSettings={() => setTab('settings')} />}
           {tab === 'play' && <Play state={state} initialMinutes={playMinutes} />}
           {tab === 'library' && <Library state={state} />}

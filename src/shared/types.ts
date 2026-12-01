@@ -26,6 +26,8 @@ export interface Settings {
   /** Opt-in local event log for user testing. */
   eventLogEnabled: boolean
   launchAtLogin: boolean
+  /** App IDs the user marked "Not for me"; never suggested. */
+  hiddenGames: number[]
 }
 
 export interface Session {
@@ -44,12 +46,16 @@ export interface OwnedGame {
   playtimeForever: number // minutes
   playtime2Weeks: number // minutes
   lastPlayed: number // epoch seconds, 0 = unknown/never
+  /** Where the game came from. Missing = owned (older caches). */
+  source?: 'owned' | 'family' | 'installed'
 }
 
 export interface GameMeta {
   appId: number
   tags: string[] // top tags, most-voted first
   genres: string[]
+  /** Steam store categories, e.g. "Single-player", "Online PvP", "Online Co-op". Missing in old caches. */
+  categories?: string[]
   fetchedAt: number
   source: 'steamspy' | 'store' | 'none'
 }
@@ -84,6 +90,9 @@ export interface AppState {
     count: number
     lastSync: number | null
     private: boolean
+    ownedCount: number
+    sharedCount: number
+    familyApi: 'ok' | 'unavailable' | 'unknown'
     enrichDone: number
     enrichTotal: number
     error: string | null
@@ -97,7 +106,12 @@ export interface Suggestion {
   score: number
   reasons: string[]
   style: string // e.g. "Quick runs", "Story chapter"
+  modes: string[] // badges, e.g. ["Solo", "Co-op"]
+  shared: boolean // available through Steam Family Sharing
 }
+
+/** "Who's playing?" filter for suggestions. */
+export type PlayMode = 'any' | 'solo' | 'friends' | 'competitive'
 
 export interface DayTotal {
   date: string // YYYY-MM-DD local
@@ -132,7 +146,8 @@ export interface CheckpointApi {
   updateSettings(patch: Partial<Omit<Settings, 'limits'>> & { limits?: Partial<Limits> }): Promise<AppState>
   // library & suggestions
   getLibrary(): Promise<(OwnedGame & { meta: GameMeta | null })[]>
-  suggest(minutes: number): Promise<Suggestion[]>
+  suggest(minutes: number, mode: PlayMode): Promise<Suggestion[]>
+  setHidden(appId: number, hidden: boolean): Promise<void>
   launchGame(appId: number, fromSuggestion: boolean): Promise<void>
   // alarm
   requestExtension(phrase: string): Promise<Result<true>>

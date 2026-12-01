@@ -92,26 +92,82 @@ export async function getOwnedGames(key: string, steamId: string): Promise<{ gam
   return { games, private: false }
 }
 
-/** Tags from SteamSpy (no key needed), falling back to the Steam store's genres. */
-export async function fetchGameMeta(appId: number): Promise<GameMeta> {
+/**
+ * Games shared with this account through Steam Families, via Steam's (undocumented) family
+ * endpoints. Steam may only accept a logged-in session for these, not a Web API key; in that
+ * case this returns null and the app falls back to the Steam client's local files.
+ */
+export async function getFamilySharedGames(key: string, steamId: string): Promise<OwnedGame[] | null> {
   try {
-    const s: any = await getJson(new URL(`https://steamspy.com/api.php?request=appdetails&appid=${appId}`))
-    const tags = s?.tags && !Array.isArray(s.tags)
-      ? Object.entries(s.tags as Record<string, number>).sort((a, b) => b[1] - a[1]).map(([t]) => t).slice(0, 15)
-      : []
-    const genres = typeof s?.genre === 'string' ? s.genre.split(',').map((x: string) => x.trim()).filter(Boolean) : []
-    if (tags.length || genres.length) return { appId, tags, genres, fetchedAt: Date.now(), source: 'steamspy' }
-  } catch (e) {
-    if (e instanceof SteamError && e.code === 'offline') throw e
+    const g = await steamApi(key, 'IFamilyGroupsService/GetFamilyGroupForUser/v1/', {})
+    const groupId = g?.response?.family_groupid
+    if (!groupId || g?.response?.is_not_member_of_any_group) return null
+    const r = await steamApi(key, 'IFamilyGroupsService/GetSharedLibraryApps/v1/', {
+      family_groupid: String(groupId),
+      steamid: steamId,
+      include_own: 'false',
+      include_free: 'false',
+      include_non_games: 'false'
+    })
+    const apps = r?.response?.apps
+    if (!Array.isArray(apps)) return null
+    return apps
+      .filter((a: any) => a?.appid && !(Array.isArray(a.owner_steamids) && a.owner_steamids.map(String).includes(steamId)))
+      .map((a: any) => ({
+        appId: Number(a.appid),
+        name: String(a.name ?? `App ${a.appid}`),
+        playtimeForever: 0,
+        playtime2Weeks: 0,
+        lastPlayed: Number(a.rt_last_played ?? 0) || 0,
+        source: 'family' as const
+      }))
+  } catch {
+    return null
   }
+}
+
+/** Genres and play-mode categories from the Steam store (no key needed). Null if the store has no page. */
+export async function fetchStoreDetails(appId: number): Promise<{ genres: string[]; categories: string[] } | null> {
+  const d: any = await getJson(new URL(`https://store.steampowered.com/api/appdetails?appids=${appId}&filters=genres,categories`))
+  const entry = d?.[appId]
+  if (!entry?.success) return null
+  return {
+    genres: (entry.data?.genres ?? []).map((g: any) => String(g.description)),
+    categories: (entry.data?.categories ?? []).map((c: any) => String(c.description))
+  }
+}
+
+async function fetchSteamSpy(appId: number): Promise<{ tags: string[]; genres: string[] } | null> {
+  const s: any = await getJson(new URL(`https://steamspy.com/api.php?request=appdetails&appid=${appId}`))
+  const tags = s?.tags && !Array.isArray(s.tags)
+    ? Object.entries(s.tags as Record<string, number>).sort((a, b) => b[1] - a[1]).map(([t]) => t).slice(0, 15)
+    : []
+  const genres = typeof s?.genre === 'string' ? s.genre.split(',').map((x: string) => x.trim()).filter(Boolean) : []
+  return tags.length || genres.length ? { tags, genres } : null
+}
+
+/** Re-throws "offline" and "rate_limited" so the caller can pause; any other failure just means less data. */
+async function soft<T>(p: Promise<T>): Promise<T | null> {
   try {
-    const d: any = await getJson(new URL(`https://store.steampowered.com/api/appdetails?appids=${appId}&filters=genres,categories`))
-    const data = d?.[appId]?.data
-    const genres = (data?.genres ?? []).map((g: any) => g.description)
-    const cats = (data?.categories ?? []).map((c: any) => c.description)
-    return { appId, tags: cats, genres, fetchedAt: Date.now(), source: genres.length ? 'store' : 'none' }
+    return await p
   } catch (e) {
-    if (e instanceof SteamError && e.code === 'offline') throw e
-    return { appId, tags: [], genres: [], fetchedAt: Date.now(), source: 'none' }
+    if (e instanceof SteamError && (e.code === 'offline' || e.code === 'rate_limited')) throw e
+    return null
+  }
+}
+
+/** Tags from SteamSpy plus genres and play-mode categories from the Steam store. */
+export async function fetchGameMeta(appId: number, existing?: GameMeta): Promise<GameMeta> {
+  // Old caches already have tags; only the store categories need filling in.
+  const spy = existing && existing.source !== 'none' ? { tags: existing.tags, genres: existing.genres } : await soft(fetchSteamSpy(appId))
+  const store = await soft(fetchStoreDetails(appId))
+  const genres = spy?.genres.length ? spy.genres : store?.genres ?? []
+  return {
+    appId,
+    tags: spy?.tags ?? [],
+    genres,
+    categories: store?.categories ?? [],
+    fetchedAt: Date.now(),
+    source: spy ? 'steamspy' : store?.genres.length ? 'store' : 'none'
   }
 }

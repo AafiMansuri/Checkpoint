@@ -1,17 +1,70 @@
+@import '@fontsource/chakra-petch/500.css';
+@import '@fontsource/chakra-petch/600.css';
+@import '@fontsource/chakra-petch/700.css';
+@import '@fontsource/barlow/400.css';
+@import '@fontsource/barlow/500.css';
+@import '@fontsource/barlow/600.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 html, body, #root { height: 100%; }
-body { user-select: none; }
+body {
+  user-select: none;
+  background-color: #0B0A12;
+  /* faint violet glow + HUD grid + film grain */
+  background-image:
+    radial-gradient(1100px 520px at 12% -10%, rgba(141, 123, 255, 0.13), transparent 60%),
+    radial-gradient(800px 420px at 100% 0%, rgba(198, 241, 53, 0.05), transparent 60%),
+    linear-gradient(rgba(255, 255, 255, 0.022) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
+  background-size: auto, auto, 44px 44px, 44px 44px;
+  background-attachment: fixed;
+}
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.06;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  z-index: 100;
+}
 input, textarea { user-select: text; }
-::-webkit-scrollbar { width: 10px; }
-::-webkit-scrollbar-thumb { background: #2a323d; border-radius: 8px; border: 2px solid #0e1116; }
+::selection { background: rgba(198, 241, 53, 0.35); }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #2E2840; border: 3px solid #0B0A12; }
+::-webkit-scrollbar-thumb:hover { background: #3d3554; }
 ::-webkit-scrollbar-track { background: transparent; }
+
 .drag { -webkit-app-region: drag; }
 .no-drag { -webkit-app-region: no-drag; }
 
-@keyframes breathe { 0%, 100% { transform: scale(1); opacity: .9 } 50% { transform: scale(1.06); opacity: 1 } }
-.animate-breathe { animation: breathe 2.4s ease-in-out infinite; }
-@keyframes glow { 0%, 100% { box-shadow: 0 0 0 0 rgba(246, 173, 85, .0) } 50% { box-shadow: 0 0 60px 10px rgba(246, 173, 85, .25) } }
-.animate-glow { animation: glow 2.4s ease-in-out infinite; }
+@layer utilities {
+  /* Chamfered (cut) corners: the app's signature shape. */
+  .cut { clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px); }
+  .cut-sm { clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px); }
+  .cut-xs { clip-path: polygon(4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%, 0 4px); }
+  .cut-tr { clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%); }
+  .tnum { font-variant-numeric: tabular-nums; }
+  .label { font-family: 'Chakra Petch', sans-serif; font-weight: 600; font-size: 11px; letter-spacing: .16em; text-transform: uppercase; }
+  .stripes { background-image: repeating-linear-gradient(-45deg, rgba(255,255,255,.05) 0 8px, transparent 8px 16px); }
+  .scanlines { background-image: repeating-linear-gradient(0deg, rgba(0,0,0,.18) 0 1px, transparent 1px 3px); }
+}
+
+/* range input */
+input[type='range'] { -webkit-appearance: none; appearance: none; height: 4px; background: #2E2840; }
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 14px; height: 22px; background: #C6F135; cursor: pointer;
+  clip-path: polygon(4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%, 0 4px);
+}
+select { -webkit-appearance: none; appearance: none; }
+
+@keyframes pulse-ring { 0% { box-shadow: 0 0 0 0 rgba(255,59,107,.45) } 70% { box-shadow: 0 0 0 26px rgba(255,59,107,0) } 100% { box-shadow: 0 0 0 0 rgba(255,59,107,0) } }
+.animate-pulse-ring { animation: pulse-ring 2.2s ease-out infinite; }
+@keyframes blink { 50% { opacity: .25 } }
+.animate-blink { animation: blink 1.4s steps(1) infinite; }
+@keyframes rise { from { opacity: 0; transform: translateY(6px) } to { opacity: 1; transform: none } }
+.animate-rise { animation: rise .35s ease-out both; }

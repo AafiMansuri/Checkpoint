@@ -1,77 +1,128 @@
-import { Play, Search } from 'lucide-react'
+import clsx from 'clsx'
+import { Eye, EyeOff, Play, RefreshCw, Search } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { modeLabels, modesFor } from '@shared/modes'
 import type { AppState, GameMeta, OwnedGame } from '@shared/types'
-import { api, Badge, Button, Card, fmtMin, GameImage, Input } from '../components/ui'
+import { api, Button, fmtMin, GameArt, Input, PageTitle, Select, Tag } from '../components/ui'
 
 type Game = OwnedGame & { meta: GameMeta | null }
+type ModeFilter = 'all' | 'solo' | 'coop' | 'pvp' | 'family' | 'hidden'
+const HIDE_TAGS = ['Singleplayer', 'Multiplayer', 'Co-op', 'Online Co-Op', 'PvP']
 
 export default function Library({ state }: { state: AppState }) {
   const [games, setGames] = useState<Game[]>([])
   const [q, setQ] = useState('')
   const [sort, setSort] = useState<'recent' | 'most' | 'name' | 'backlog'>('recent')
+  const [modeFilter, setModeFilter] = useState<ModeFilter>('all')
+  const [syncing, setSyncing] = useState(false)
+  const hidden = useMemo(() => new Set(state.settings.hiddenGames), [state.settings.hiddenGames])
 
   useEffect(() => {
     void api.getLibrary().then(setGames)
   }, [state.library.count, state.library.lastSync, Math.floor(state.library.enrichDone / 20)])
 
   const shown = useMemo(() => {
-    let g = games.filter((x) => !q || x.name.toLowerCase().includes(q.toLowerCase()) || x.meta?.tags.some((t) => t.toLowerCase().includes(q.toLowerCase())))
+    const needle = q.toLowerCase()
+    let g = games.filter((x) => !q || x.name.toLowerCase().includes(needle) || x.meta?.tags.some((t) => t.toLowerCase().includes(needle)))
     if (sort === 'backlog') g = g.filter((x) => x.playtimeForever === 0)
+    if (modeFilter === 'hidden') g = g.filter((x) => hidden.has(x.appId))
+    else if (modeFilter === 'family') g = g.filter((x) => x.source === 'family')
+    else if (modeFilter !== 'all') {
+      g = g.filter((x) => {
+        const m = modesFor(x.meta)
+        return modeFilter === 'solo' ? m.solo && m.known : modeFilter === 'coop' ? m.coop : m.pvp
+      })
+    }
     const s = [...g]
     if (sort === 'most') s.sort((a, b) => b.playtimeForever - a.playtimeForever)
     if (sort === 'name') s.sort((a, b) => a.name.localeCompare(b.name))
     return s
-  }, [games, q, sort])
+  }, [games, q, sort, modeFilter, hidden])
+
+  const sync = async () => {
+    setSyncing(true)
+    await api.syncLibrary()
+    setSyncing(false)
+  }
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-end justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Library</h1>
-          <p className="text-dim">{state.library.count} games{state.library.lastSync ? ` · synced ${new Date(state.library.lastSync).toLocaleString()}` : ''}</p>
-        </div>
-        <Button variant="secondary" onClick={() => api.syncLibrary()}>Sync now</Button>
-      </div>
-      <div className="flex gap-3">
+    <div>
+      <PageTitle
+        kicker={state.library.lastSync ? `Synced ${new Date(state.library.lastSync).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : 'Not synced yet'}
+        title="Library"
+        sub={
+          <>
+            <span className="font-display font-semibold text-ink">{state.library.count}</span> games
+            {state.library.sharedCount > 0 && <> · <span className="font-display font-semibold text-warn">{state.library.sharedCount}</span> via Family Sharing</>}
+          </>
+        }
+        right={<Button variant="secondary" onClick={sync} busy={syncing}><RefreshCw className="h-3.5 w-3.5" />Sync now</Button>}
+      />
+
+      <div className="mb-6 flex gap-2">
         <div className="relative flex-1">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-dim" />
-          <Input className="pl-9" placeholder="Search by name or tag (e.g. roguelike)" value={q} onChange={(e) => setQ(e.target.value)} />
+          <Search className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-faint" />
+          <Input className="pl-9" placeholder="Search by name or tag, e.g. roguelike" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} className="rounded-lg border border-line bg-bg px-3 text-sm">
+        <Select value={sort} onChange={(v) => setSort(v as typeof sort)} className="w-48">
           <option value="recent">Recently played</option>
           <option value="most">Most played</option>
-          <option value="name">Name</option>
+          <option value="name">A–Z</option>
           <option value="backlog">Never played</option>
-        </select>
+        </Select>
+        <Select value={modeFilter} onChange={(v) => setModeFilter(v as ModeFilter)} className="w-56">
+          <option value="all">All play modes</option>
+          <option value="solo">Single-player</option>
+          <option value="coop">Co-op</option>
+          <option value="pvp">Competitive (PvP)</option>
+          <option value="family">Family Sharing ({state.library.sharedCount})</option>
+          <option value="hidden">Hidden ({hidden.size})</option>
+        </Select>
       </div>
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-3">
-        {shown.slice(0, 300).map((g) => (
-          <Card key={g.appId} className="group overflow-hidden p-0">
-            <div className="relative">
-              <GameImage appId={g.appId} className="h-32 w-full" />
-              <button
-                onClick={() => api.launchGame(g.appId, false)}
-                className="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 transition group-hover:opacity-100"
-                title="Play on Steam"
-              >
-                <Play className="h-8 w-8 text-white" />
-              </button>
-            </div>
-            <div className="p-3">
-              <div className="truncate font-semibold">{g.name}</div>
-              <div className="text-xs text-dim">
-                {g.playtimeForever ? `${fmtMin(g.playtimeForever)} played` : 'Never played'}
-                {g.playtime2Weeks ? ` · ${fmtMin(g.playtime2Weeks)} last 2 weeks` : ''}
+
+      <div className="grid grid-cols-5 gap-x-4 gap-y-6">
+        {shown.slice(0, 300).map((g) => {
+          const isHidden = hidden.has(g.appId)
+          const modes = g.meta ? modeLabels(modesFor(g.meta)) : []
+          const genre = (g.meta?.tags.length ? g.meta.tags : g.meta?.genres ?? []).find((t) => !HIDE_TAGS.includes(t))
+          return (
+            <div key={g.appId} className={clsx('group', isHidden && 'opacity-50')}>
+              <div className="cut relative aspect-[2/3] overflow-hidden bg-panel transition group-hover:-translate-y-1">
+                <GameArt appId={g.appId} kind="capsule" className="absolute inset-0" />
+                <div className="absolute inset-0 bg-gradient-to-t from-void/95 via-transparent to-transparent" />
+                <div className="absolute left-2 top-2 flex flex-col items-start gap-1 [&>span]:bg-void/90">
+                  {g.source === 'family' && <Tag tone="warn">Family</Tag>}
+                  {g.playtime2Weeks > 0 && <Tag tone="volt">Active</Tag>}
+                  {g.playtimeForever === 0 && <Tag tone="plasma">New</Tag>}
+                </div>
+                <button
+                  onClick={() => api.launchGame(g.appId, false)}
+                  className="absolute inset-0 flex items-center justify-center bg-void/40 opacity-0 transition group-hover:opacity-100"
+                  title="Play on Steam"
+                >
+                  <span className="cut-sm bg-volt p-3 text-void"><Play className="h-5 w-5 fill-current" /></span>
+                </button>
+                <button
+                  onClick={() => api.setHidden(g.appId, !isHidden)}
+                  className={clsx('cut-xs absolute right-2 top-2 bg-void/80 p-1.5 transition hover:text-ink', isHidden ? 'text-warn' : 'text-mute opacity-0 group-hover:opacity-100')}
+                  title={isHidden ? 'Show in suggestions again' : 'Hide from suggestions'}
+                >
+                  {isHidden ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                </button>
+                <div className="absolute inset-x-0 bottom-0 p-2.5">
+                  <div className="font-display text-[15px] font-bold uppercase leading-tight">{g.name}</div>
+                </div>
               </div>
-              <div className="mt-2 flex flex-wrap gap-1">
-                {(g.meta?.tags.length ? g.meta.tags : g.meta?.genres ?? []).slice(0, 3).map((t) => <Badge key={t}>{t}</Badge>)}
-                {!g.meta && <span className="text-[11px] text-dim/70">Tags loading…</span>}
+              <div className="mt-2 flex items-center justify-between gap-2 text-xs">
+                <span className="shrink-0 whitespace-nowrap tnum text-mute">{g.playtimeForever ? fmtMin(g.playtimeForever) : 'Unplayed'}</span>
+                <span className="truncate text-faint">{g.meta ? [genre, ...modes].filter(Boolean).slice(0, 2).join(' · ') : 'Scanning…'}</span>
               </div>
             </div>
-          </Card>
-        ))}
+          )
+        })}
       </div>
-      {shown.length > 300 && <div className="text-center text-sm text-dim">Showing 300 of {shown.length}. Search to narrow down.</div>}
+      {shown.length === 0 && <div className="py-16 text-center label text-faint">No games match</div>}
+      {shown.length > 300 && <div className="mt-8 text-center text-sm text-mute">Showing 300 of {shown.length}. Search to narrow it down.</div>}
     </div>
   )
 }
