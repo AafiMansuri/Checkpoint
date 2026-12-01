@@ -10,10 +10,14 @@ Thanks for helping test! Setup takes about 5 minutes. You'll need a Windows PC w
 
 ## Things to try
 
+<p align="center"><img src="docs/screenshots/home.jpg" alt="Home screen" width="720"></p>
+
 - **Home:** check how much time you have left today and this week.
 - **What to play:** pick an amount of time and see if the suggestions make sense. Tell us when they don't!
 - **Plan ahead:** hit **Plan** on a game you don't have installed and pick *Tomorrow*. It shows under **Up next** on Home, with an Install button and a reminder notification.
 - **The alarm:** to see it without waiting hours, open **Settings** and set the school-night/weekend limit to a couple of minutes more than you've played today, then launch any game. Try the 15-minute extension too.
+<p align="center"><img src="docs/screenshots/alarm.jpg" alt="The alarm window" width="320"></p>
+
 - **Auto-close (optional):** turn on "Close the game automatically" with a 1-minute grace period, and try it with a game where losing progress doesn't matter.
 
 ## Sharing feedback

@@ -8,6 +8,8 @@ A desktop companion for your Steam library that helps you game in a way that's b
 
 Everything runs on your PC. There's no server, no account and no sync.
 
+<p align="center"><img src="docs/screenshots/home.jpg" alt="Checkpoint home screen: time left tonight, the last game you played, and games planned for later" width="860"></p>
+
 ### ⬇️ [Download Checkpoint for Windows](https://github.com/AafiMansuri/Checkpoint/releases/latest/download/Checkpoint-Setup.exe)
 
 Windows 10 or 11 with Steam installed. Older versions are on the [Releases page](https://github.com/AafiMansuri/Checkpoint/releases).
@@ -41,6 +43,8 @@ Checkpoint reads your game list through Steam's official API. Steam has two acco
 
 Steam shows a caution on that page because a key can read your account's public info. Checkpoint uses it only to read your game list and playtime. It sends the key only to Steam and stores it encrypted on your PC.
 
+<p align="center"><img src="docs/screenshots/onboarding.jpg" alt="Setup screen explaining where the API key goes" width="640"></p>
+
 ### 3. Link your profile
 
 1. In Steam, click your name at the top, then right-click the page and choose **Copy Page URL**.
@@ -62,19 +66,28 @@ Whichever runs out first applies. Then use Steam as usual. Checkpoint lives in t
 
 ## Using Checkpoint
 
-| Screen | What it's for |
-|---|---|
-| **Home** | Time left today and this week, what you're playing now, and your **Up next** plans. |
-| **Play** | Choose how much time you have and who's playing (*Just me*, *With friends*, *Competitive*) to get suggestions from your library, each with a short reason. Mark a game **Not for me** to hide it. |
-| **Library** | All your games, including **Family Sharing** games. Filter by installed, solo, co-op or PvP. Uninstalled games have an **Install** button, and you can plan any game for later. |
-| **History** | Your daily playtime and a log of every session. |
-| **Settings** | Limits, auto-close, start with Windows, library sync and data reset. |
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/what-to-play.jpg" alt="What to play screen"><br><b>What to play.</b> Pick how much time you have and who's playing. You get picks from your own library, each with a reason.</td>
+<td width="50%"><img src="docs/screenshots/library.jpg" alt="Library screen"><br><b>Library.</b> Every game, including Family Sharing ones. See what's installed, filter by solo, co-op or PvP, and plan games for later.</td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/logbook.jpg" alt="Logbook screen"><br><b>Logbook.</b> Daily playtime, your most-played games and a log of every session.</td>
+<td><img src="docs/screenshots/settings.jpg" alt="Settings screen"><br><b>Settings.</b> Limits, auto-close, start with Windows, library sync and data reset.</td>
+</tr>
+</table>
+
+**Home** shows your time left, what you're playing and your **Up next** plans (see the screenshot at the top). Games that aren't installed get an **Install** button and a reminder before the day you planned them.
+
+<img src="docs/screenshots/alarm.jpg" alt="The alarm window with a countdown and the extension box" width="340" align="right">
 
 **When you hit your limit,** an alarm window appears with a soft chime that keeps playing until the game closes. You can extend by 15 minutes by typing *"I choose to keep playing"* (up to twice a day by default).
 
 **Auto-close** is off by default. When it's on, the alarm shows a countdown and then closes the game, politely first so it can prompt you to save.
 
 **Closing the window doesn't quit.** Checkpoint keeps tracking from the tray. Right-click the tray icon to quit.
+
+<br clear="right">
 
 ---
 
