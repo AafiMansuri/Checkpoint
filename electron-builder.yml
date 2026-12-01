@@ -17,7 +17,12 @@ win:
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
-  artifactName: Checkpoint-Setup-${version}.exe
+  # Fixed name, so .../releases/latest/download/Checkpoint-Setup.exe always points at the newest build.
+  artifactName: Checkpoint-Setup.exe
 mac:
   target: [dmg]
   icon: resources/icon.png
+# Tagged CI builds publish a public GitHub Release (electron-builder's default is a hidden draft).
+publish:
+  provider: github
+  releaseType: release

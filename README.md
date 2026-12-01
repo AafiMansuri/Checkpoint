@@ -4,71 +4,178 @@ A desktop companion for your Steam library that helps you game in a way that's b
 
 - **Tracks your playtime** automatically while you play Steam games.
 - **Holds you to limits you set**, with a heads-up before the limit, an alarm when it's reached, and an optional auto-close after a grace period to save.
-- **Suggests what to play** from your own library based on how much time you have, with a short reason for each pick.
+- **Suggests what to play** from your own library, based on how much time you have and who you're playing with.
 
-Everything runs locally. There is no server, no account and no sync. You bring your own Steam API key, which is stored encrypted and only ever sent to `api.steampowered.com`.
+Everything runs on your PC. There's no server, no account and no sync.
 
-> Testers: see **[TESTER_GUIDE.md](TESTER_GUIDE.md)** for setup steps.
+### ⬇️ [Download Checkpoint for Windows](https://github.com/AafiMansuri/Checkpoint/releases/latest/download/Checkpoint-Setup.exe)
 
-## Install
+Windows 10 or 11 with Steam installed. Older versions are on the [Releases page](https://github.com/AafiMansuri/Checkpoint/releases).
 
-Download `Checkpoint-Setup-x.y.z.exe` from the [Releases](../../releases) page and run it. Windows SmartScreen may warn because the installer isn't code-signed. Click **More info → Run anyway**.
+**Contents:** [Getting started](#getting-started) · [Using Checkpoint](#using-checkpoint) · [Troubleshooting](#troubleshooting) · [Privacy](#privacy) · [For developers](#for-developers)
 
-## Build from source
+---
 
-Requires Node 20+ and Git.
+## Getting started
 
-```bash
-git clone <this repo>
-cd checkpoint
-npm install
-npm run dev        # run in development (hot reload)
-npm test           # unit tests for limits/usage and suggestions
-npm run dist:win   # build the Windows installer into release/
-```
+Setup takes about 5 minutes.
 
-### Separate environments
+### Before you begin
 
-- All dependencies install into the project's own `node_modules`; nothing is installed globally. The Node version is pinned in `.nvmrc` (`nvm use`).
-- **Dev runs use their own data folder** (`%APPDATA%\Checkpoint-dev` on Windows, `~/Library/Application Support/Checkpoint-dev` on macOS), so testing with tiny limits never touches an installed copy's data.
-- Copy `.env.example` to `.env` for dev switches. `CHECKPOINT_DATA_DIR=<folder>` points the app at any folder, which is handy for keeping separate test profiles.
+Checkpoint reads your game list through Steam's official API. Steam has two account settings it needs:
 
-## How it works
+- **Steam Guard Mobile Authenticator turned on.** Steam only hands out API keys to accounts protected by the authenticator in the Steam mobile app. If you already approve logins from your phone, you're all set. If not, open the Steam app, go to **Steam Guard → Add authenticator**, and you're done in a minute.
+- **A public profile with public game details.** This lets Checkpoint see which games you own and how long you've played them. It shows only your game list and playtime, which most Steam profiles already show.
 
-| Piece | Where | Notes |
-|---|---|---|
-| Game detection | `src/main/detector.ts` | Polls `HKCU\Software\Valve\Steam\RunningAppID` every 5 s (Windows). |
-| Sessions & limits | `src/main/engine.ts`, `src/main/time.ts` | Sessions are clipped to day/week boundaries, so play past midnight counts on the right day. A sleep or a gap of over 60 s ends the session. A crash closes it at the last time it was seen. |
-| Alarm | `src/renderer/src/screens/Alarm.tsx` | An always-on-top window with a soft chime that slowly gets louder and keeps going until the game closes. |
-| Force-close (optional) | `closeGame()` in `detector.ts` | Finds the game's install folder from Steam's manifests and asks its processes to close (like clicking X, so games can prompt to save). Forces them only if they're still open 10 s later. |
-| Suggestions | `src/main/suggest.ts` | Each Steam tag maps to a typical session length (e.g. *Roguelike* 15–60 min, *Open World* 60–240 min). Games are scored by fit, then by personal signals: playing lately, old favorites, untouched backlog. A "Who's playing?" filter (Anything / Just me / With friends / Competitive) narrows by play mode. Online matches get ~10 min of queue time added and rank lower in short windows unless you pick Competitive, since they can't be paused. "Not for me" hides a game from suggestions (undo from the Library). |
-| Family Sharing | `src/main/localSteam.ts`, `src/main/mergeLibrary.ts` | Shared games aren't "owned", so `GetOwnedGames` skips them. Checkpoint first tries Steam's undocumented family endpoints with your key. It always also reads the Steam client's local files: `appmanifest_*.acf` for installed games (`LastOwner` marks shared ones) and `userdata/<id>/config/localconfig.vdf` for playtime. |
-| Installed status & Up next | `src/main/plans.ts`, `refreshInstalled()` in `src/main/index.ts` | Steam's manifests are re-read every 2 min (`StateFlags` tells fully installed apart from downloading). Games that aren't installed show **Install** (opens `steam://install/<id>`) and rank lower for a session right now. Games can be planned for *later today / tomorrow / this weekend / someday*. Home shows them under **Up next**, a once-a-day notification reminds you to install a game planned for today or tomorrow, and launching a planned game clears its plan. |
-| Play modes | `src/shared/modes.ts` | Solo / co-op / local co-op / PvP / MMO, from Steam store categories, with SteamSpy tags as a fallback. |
-| Metadata | `src/main/metadata.ts` | Tags from SteamSpy plus genres and play-mode categories from the Steam store, fetched slowly in the background (backing off if rate-limited) and cached locally for offline use. No API key is sent. |
-| Storage | `src/main/store.ts` | JSON files in the app data folder. |
-| API key | `src/main/secrets.ts` | Encrypted with Electron `safeStorage` (Windows DPAPI / macOS Keychain). |
+### 1. Install
 
-### Design decisions
+1. [Download `Checkpoint-Setup.exe`](https://github.com/AafiMansuri/Checkpoint/releases/latest/download/Checkpoint-Setup.exe) and run it.
+2. If Windows shows **"Windows protected your PC"**, click **More info → Run anyway**. The installer isn't code-signed yet, and that's the only reason for the warning.
 
-- **JSON files instead of SQLite.** The data is small, and avoiding native modules means the Windows installer can be built from any OS and in CI without extra build tooling.
-- **Limits:** a school-night daily limit (Sun–Thu), a weekend daily limit (Fri & Sat) and a weekly budget. Whichever runs out first applies.
-- **Overrides are possible but deliberate.** Each extension adds 15 minutes and needs the sentence *"I choose to keep playing"* typed out (pasting is disabled). There's a daily cap (2 by default), and usage shows on the Home screen.
-- **Auto-close is off by default.** When it's on, the alarm shows a visible countdown (5 minutes by default), and closing starts politely before it forces anything.
-- **Closing the window keeps tracking in the tray.** Quit from the tray menu.
+### 2. Add your Steam API key
 
-### Known limitations
+1. Go to **[steamcommunity.com/dev/apikey](https://steamcommunity.com/dev/apikey)** and sign in.
+2. For **Domain Name**, type `localhost`. The value doesn't matter for this app.
+3. Accept the terms and click **Register**. Steam may ask you to confirm on your phone.
+4. Copy the key (32 letters and numbers) and paste it into Checkpoint.
 
-- Live detection is Windows-only for now. On macOS/Linux, use the demo tools (Settings → *Demo & testing tools*) to simulate sessions.
-- Exclusive-fullscreen games can draw over the alarm window. The chime and the Windows notification still come through, and borderless/windowed games show the alarm on top.
-- Only Steam games are tracked.
+Steam shows a caution on that page because a key can read your account's public info. Checkpoint uses it only to read your game list and playtime. It sends the key only to Steam and stores it encrypted on your PC.
+
+### 3. Link your profile
+
+1. In Steam, click your name at the top, then right-click the page and choose **Copy Page URL**.
+2. Paste it into Checkpoint.
+
+If Checkpoint says your game details are private, go to Steam's **Profile → Edit Profile → Privacy Settings**. Set both **My profile** and **Game details** to **Public**, then click **Check again** in Checkpoint. Steam can take a minute to update.
+
+### 4. Set your limits
+
+Pick a preset or set your own:
+
+- a **school-night** daily limit (Sun–Thu),
+- a **weekend** daily limit (Fri & Sat),
+- a **weekly** budget.
+
+Whichever runs out first applies. Then use Steam as usual. Checkpoint lives in the system tray (bottom-right, near the clock) and tracks in the background.
+
+---
+
+## Using Checkpoint
+
+| Screen | What it's for |
+|---|---|
+| **Home** | Time left today and this week, what you're playing now, and your **Up next** plans. |
+| **Play** | Choose how much time you have and who's playing (*Just me*, *With friends*, *Competitive*) to get suggestions from your library, each with a short reason. Mark a game **Not for me** to hide it. |
+| **Library** | All your games, including **Family Sharing** games. Filter by installed, solo, co-op or PvP. Uninstalled games have an **Install** button, and you can plan any game for later. |
+| **History** | Your daily playtime and a log of every session. |
+| **Settings** | Limits, auto-close, start with Windows, library sync and data reset. |
+
+**When you hit your limit,** an alarm window appears with a soft chime that keeps playing until the game closes. You can extend by 15 minutes by typing *"I choose to keep playing"* (up to twice a day by default).
+
+**Auto-close** is off by default. When it's on, the alarm shows a countdown and then closes the game, politely first so it can prompt you to save.
+
+**Closing the window doesn't quit.** Checkpoint keeps tracking from the tray. Right-click the tray icon to quit.
+
+---
+
+## Troubleshooting
+
+**Steam won't give me an API key.**
+Make sure the Steam Guard Mobile Authenticator is on (see [Before you begin](#before-you-begin)). Steam also doesn't issue keys to *limited* accounts, meaning accounts that haven't spent at least $5 in the Steam store.
+
+**"Your game details are private."**
+Set **My profile** and **Game details** to Public in Steam's privacy settings, then click **Check again**.
+
+**My Family Sharing games are missing.**
+Click **Settings → Sync library**. Shared games that are installed or played on this PC always show up. Others appear when Steam's family service makes them available to your key.
+
+**A game drew over the alarm window.**
+Some exclusive-fullscreen games do this. The chime and the Windows notification still come through. Borderless or windowed mode shows the alarm on top.
+
+**Uninstalling.**
+**Settings → Reset everything** deletes all Checkpoint data. Then uninstall from **Windows Settings → Apps**. You can also revoke your key on [Steam's key page](https://steamcommunity.com/dev/apikey).
+
+---
 
 ## Privacy
 
-- The API key is sent only to `api.steampowered.com`, enforced in one place (`steamApi()` in `src/main/steam.ts`).
-- Remove the key anytime in Settings, and revoke it on [Steam's key page](https://steamcommunity.com/dev/apikey).
-- The event log is **opt-in**, stays local and contains no key or Steam ID. You choose whether to export and share it.
+- Your API key is sent **only** to `api.steampowered.com`. This is enforced in one place, `steamApi()` in [`src/main/steam.ts`](src/main/steam.ts).
+- The key is stored encrypted with Windows DPAPI (macOS Keychain on a Mac). Remove it anytime in Settings.
+- Game tags come from SteamSpy and the Steam store without sending your key.
+- The event log is **opt-in**, stays on your PC and contains no key or Steam ID. You choose whether to export and share it.
+
+Testing Checkpoint for us? See **[TESTER_GUIDE.md](TESTER_GUIDE.md)** for things to try and how to send feedback.
+
+---
+
+## For developers
+
+Checkpoint is an Electron + React + TypeScript app, built with electron-vite and styled with Tailwind.
+
+### Run from source
+
+Requires Node 20+ (pinned in [`.nvmrc`](.nvmrc)) and Git.
+
+```bash
+git clone https://github.com/AafiMansuri/Checkpoint.git
+cd Checkpoint
+npm ci
+npm run dev        # run with hot reload
+npm test           # unit tests
+npm run typecheck
+npm run dist:win   # build the installer into release/Checkpoint-Setup.exe
+```
+
+- **Dev runs use their own data folder** (`%APPDATA%\Checkpoint-dev`, or `~/Library/Application Support/Checkpoint-dev` on macOS), so testing with tiny limits never touches an installed copy.
+- Copy [`.env.example`](.env.example) to `.env` for dev switches. For example, `CHECKPOINT_DATA_DIR=<folder>` keeps separate test profiles.
+- Live game detection is Windows-only. On macOS/Linux, use **Settings → Demo & testing tools** to simulate sessions.
+
+### Publishing a release
+
+Bump `version` in [`package.json`](package.json), then push a matching tag:
+
+```bash
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+[`.github/workflows/release.yml`](.github/workflows/release.yml) then typechecks, tests and builds on Windows, and publishes a GitHub Release with `Checkpoint-Setup.exe` attached. The download link at the top of this README always points to the newest one.
+
+### Project layout
+
+```
+src/
+  main/       Electron main process: detection, limits, Steam, storage
+  preload/    The typed bridge exposed to the UI
+  renderer/   React UI (screens/ and components/)
+  shared/     Types and play-mode logic used by both sides
+tests/        Vitest unit tests
+resources/    App and tray icons
+```
+
+### How it works
+
+| Piece | Where | Notes |
+|---|---|---|
+| Game detection | [`detector.ts`](src/main/detector.ts) | Polls `HKCU\Software\Valve\Steam\RunningAppID` every 5 s. |
+| Sessions & limits | [`engine.ts`](src/main/engine.ts), [`time.ts`](src/main/time.ts) | Sessions are clipped to day/week boundaries, so play past midnight counts on the right day. A sleep or a gap of over 60 s ends a session, and a crash closes it at the last time it was seen. |
+| Alarm | [`Alarm.tsx`](src/renderer/src/screens/Alarm.tsx) | An always-on-top window with a chime that slowly gets louder until the game closes. |
+| Auto-close | `closeGame()` in [`detector.ts`](src/main/detector.ts) | Finds the game's folder from Steam's manifests and asks its processes to close, like clicking X. Forces them only if they're still open 10 s later. |
+| Suggestions | [`suggest.ts`](src/main/suggest.ts) | Each Steam tag maps to a typical session length (e.g. *Roguelike* 15–60 min, *Open World* 60–240 min). Games are scored by fit, then by personal signals: playing lately, old favorites, untouched backlog. Online matches get ~10 min of queue time added and rank lower in short windows, since they can't be paused. |
+| Play modes | [`modes.ts`](src/shared/modes.ts) | Solo / co-op / local co-op / PvP / MMO, from Steam store categories with SteamSpy tags as a fallback. |
+| Family Sharing | [`localSteam.ts`](src/main/localSteam.ts), [`mergeLibrary.ts`](src/main/mergeLibrary.ts) | `GetOwnedGames` skips shared games, so Checkpoint also tries Steam's family endpoints and reads the Steam client's local files: `appmanifest_*.acf` (`LastOwner` marks shared games) and `localconfig.vdf` (playtime). |
+| Installed status & Up next | [`plans.ts`](src/main/plans.ts), `refreshInstalled()` in [`index.ts`](src/main/index.ts) | Manifests are re-read every 2 min. Uninstalled games rank lower and offer `steam://install/<id>`. Plans show under **Up next**, with a daily reminder to install a game planned for today or tomorrow. |
+| Metadata | [`metadata.ts`](src/main/metadata.ts) | Tags, genres and categories, fetched slowly in the background (backing off if rate-limited) and cached for offline use. |
+| Storage | [`store.ts`](src/main/store.ts) | JSON files in the app data folder. |
+| API key | [`secrets.ts`](src/main/secrets.ts) | Encrypted with Electron `safeStorage`. |
+
+### Design decisions
+
+- **JSON files instead of SQLite.** The data is small, and without native modules the Windows installer can be built from any OS and in CI.
+- **Limits:** school-night, weekend and weekly. Whichever runs out first applies.
+- **Overrides are possible but deliberate.** An extension needs a typed sentence (pasting is disabled), has a daily cap and shows on Home.
+- **Auto-close is opt-in** and always shows a visible countdown first.
 
 ## License
 
-MIT
+[MIT](LICENSE)

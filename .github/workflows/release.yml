@@ -22,7 +22,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - name: Package and publish
-        run: npx electron-builder --win --x64 -c.publish.provider=github --publish ${{ startsWith(github.ref, 'refs/tags/') && 'always' || 'never' }}
+        run: npx electron-builder --win --x64 --publish ${{ startsWith(github.ref, 'refs/tags/') && 'always' || 'never' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/upload-artifact@v4
