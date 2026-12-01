@@ -14,6 +14,12 @@ export function mergeLibrary(
 ): OwnedGame[] {
   const byId = new Map<number, OwnedGame>()
   for (const g of owned) byId.set(g.appId, { ...g, source: 'owned' })
+  const result = () => {
+    // When local Steam files were readable, every game gets a definite installed flag.
+    if (installed.length === 0) return [...byId.values()]
+    const ok = new Map(installed.map((a) => [a.appId, a.installed]))
+    return [...byId.values()].map((g) => ({ ...g, installed: ok.get(g.appId) ?? false }))
+  }
 
   const withLocalPlaytime = (g: OwnedGame): OwnedGame => {
     const lp = local.get(g.appId)
@@ -47,5 +53,5 @@ export function mergeLibrary(
       })
     )
   }
-  return [...byId.values()]
+  return result()
 }

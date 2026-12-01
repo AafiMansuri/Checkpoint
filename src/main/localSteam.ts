@@ -24,6 +24,8 @@ function regQuery(key: string, value: string): Promise<string | null> {
 }
 
 export async function steamRoot(): Promise<string | null> {
+  // Dev/testing override: point at a folder laid out like Steam's (see .env.example).
+  if (process.env.CHECKPOINT_STEAM_DIR) return existsSync(join(process.env.CHECKPOINT_STEAM_DIR, 'steamapps')) ? process.env.CHECKPOINT_STEAM_DIR : null
   const candidates: string[] = []
   if (process.platform === 'win32') {
     const p = await regQuery('HKCU\\Software\\Valve\\Steam', 'SteamPath')
@@ -63,6 +65,8 @@ export interface InstalledApp {
   name: string
   installDir: string
   lastOwner: string | null
+  /** False while a download/update is still in progress. */
+  installed: boolean
 }
 
 export function installedApps(root: string): InstalledApp[] {
@@ -82,12 +86,14 @@ export function installedApps(root: string): InstalledApp[] {
       const name = vpath(state, 'name')
       const installdir = vpath(state, 'installdir')
       const owner = vpath(state, 'LastOwner')
+      const flags = Number(vpath(state, 'StateFlags') ?? 4)
       if (!appId || typeof name !== 'string') continue
       apps.set(appId, {
         appId,
         name,
         installDir: join(dir, 'common', typeof installdir === 'string' ? installdir : ''),
-        lastOwner: typeof owner === 'string' && owner !== '0' ? owner : null
+        lastOwner: typeof owner === 'string' && owner !== '0' ? owner : null,
+        installed: (flags & 4) !== 0 // StateFlags bit 4 = "fully installed"
       })
     }
   }

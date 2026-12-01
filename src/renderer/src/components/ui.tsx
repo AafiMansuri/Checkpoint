@@ -1,5 +1,8 @@
 import clsx from 'clsx'
-import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+import { CalendarPlus } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import type { Plan, PlanWhen } from '@shared/types'
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
 
 export const api = window.checkpoint
 
@@ -304,6 +307,87 @@ export function Logo({ size = 32 }: { size?: number }) {
       <svg viewBox="0 0 24 24" style={{ width: size * 0.6, height: size * 0.6 }} fill="none" stroke="currentColor" strokeWidth={3.4} strokeLinecap="square">
         <path d="M5 12.5l4.5 4.5L19 7.5" />
       </svg>
+    </div>
+  )
+}
+
+// ---------- Plans ----------
+export const PLAN_OPTIONS: { id: PlanWhen; label: string }[] = [
+  { id: 'today', label: 'Later today' },
+  { id: 'tomorrow', label: 'Tomorrow' },
+  { id: 'weekend', label: 'This weekend' },
+  { id: 'someday', label: 'Someday' }
+]
+export const planLabel = (w: PlanWhen) => PLAN_OPTIONS.find((o) => o.id === w)?.label ?? 'Later'
+
+/**
+ * "Plan for later" button with a small menu. The menu renders in a portal with fixed
+ * positioning, because the app's cut-corner panels clip anything that overflows them.
+ */
+export function PlanButton({ appId, plans, size = 'sm', variant = 'ghost', align = 'right' }: { appId: number; plans: Plan[]; size?: 'sm' | 'md'; variant?: 'ghost' | 'secondary'; align?: 'left' | 'right' }) {
+  const [pos, setPos] = useState<{ x: number; y: number; up: boolean } | null>(null)
+  const ref = useRef<HTMLDivElement>(null)
+  const current = plans.find((p) => p.appId === appId)
+  const MENU_W = 176
+  const MENU_H = current ? 196 : 160
+
+  useEffect(() => {
+    if (!pos) return
+    const close = () => setPos(null)
+    window.addEventListener('click', close)
+    window.addEventListener('resize', close)
+    document.querySelector('main')?.addEventListener('scroll', close)
+    return () => {
+      window.removeEventListener('click', close)
+      window.removeEventListener('resize', close)
+      document.querySelector('main')?.removeEventListener('scroll', close)
+    }
+  }, [pos])
+
+  const toggle = () => {
+    if (pos) return setPos(null)
+    const r = ref.current!.getBoundingClientRect()
+    const up = r.bottom + MENU_H + 8 > window.innerHeight
+    const x = align === 'right' ? Math.max(8, r.right - MENU_W) : Math.min(window.innerWidth - MENU_W - 8, r.left)
+    setPos({ x, y: up ? r.top - MENU_H - 4 : r.bottom + 4, up })
+  }
+  const choose = (fn: () => Promise<void>) => {
+    void fn()
+    setPos(null)
+  }
+
+  return (
+    <div ref={ref} className="inline-block" onClick={(e) => e.stopPropagation()}>
+      <Button size={size} variant={current ? 'secondary' : variant} onClick={toggle} title="Plan this game for a later session">
+        <CalendarPlus className={clsx('h-3.5 w-3.5', current && 'text-plasma')} />
+        {current ? planLabel(current.when) : 'Plan'}
+      </Button>
+      {pos &&
+        createPortal(
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="cut-sm animate-rise fixed z-50 bg-raise p-1 shadow-plasma ring-1 ring-inset ring-edge"
+            style={{ left: pos.x, top: pos.y, width: MENU_W }}
+          >
+            <div className="label px-2.5 py-1.5 text-faint">Play it…</div>
+            {PLAN_OPTIONS.map((o) => (
+              <button
+                key={o.id}
+                onClick={() => choose(() => api.addPlan(appId, o.id))}
+                className={clsx('flex w-full items-center justify-between px-2.5 py-1.5 text-left text-sm hover:bg-edge', current?.when === o.id ? 'text-volt' : 'text-ink')}
+              >
+                {o.label}
+                {current?.when === o.id && <span className="h-1.5 w-1.5 rotate-45 bg-volt" />}
+              </button>
+            ))}
+            {current && (
+              <button onClick={() => choose(() => api.removePlan(appId))} className="mt-1 w-full border-t border-edge px-2.5 py-1.5 text-left text-sm text-hot hover:bg-edge">
+                Remove plan
+              </button>
+            )}
+          </div>,
+          document.body
+        )}
     </div>
   )
 }

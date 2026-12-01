@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, powerMonitor, shell, Tray } from 'electron'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { EXTENSION_PHRASE, type AppState, type Limits, type PlayMode, type Settings } from '../shared/types'
+import { EXTENSION_PHRASE, type AppState, type Limits, type PlanWhen, type PlayMode, type Settings } from '../shared/types'
 import * as engine from './engine'
 import { history } from './history'
 import { enrichLibrary, enrichProgress, setMetaListener } from './metadata'
@@ -9,7 +9,8 @@ import { encryptionAvailable, hasKey, loadKey, removeKey, saveKey } from './secr
 import { getFamilySharedGames, getOwnedGames, resolveProfile, SteamError, validateKey } from './steam'
 import { installedApps, localPlaytime, steamRoot } from './localSteam'
 import { mergeLibrary } from './mergeLibrary'
-import { defaultSettings, events, flushAll, library, logEvent, metaCache, resetAll, sessions, settings } from './store'
+import { pruneStale, remindersDue, sortPlans, upsertPlan } from './plans'
+import { defaultSettings, events, flushAll, library, logEvent, metaCache, plans, resetAll, sessions, settings } from './store'
 import { suggest } from './suggest'
 import { localDateKey } from './time'
 
@@ -136,7 +137,7 @@ function notify(title: string, body: string): void {
 }
 
 // Only allow opening a few known sites externally; never navigate the app windows elsewhere.
-const EXTERNAL_ALLOW = [/^https:\/\/(steamcommunity\.com|store\.steampowered\.com|help\.steampowered\.com|github\.com)\//, /^steam:\/\/rungameid\/\d+$/]
+const EXTERNAL_ALLOW = [/^https:\/\/(steamcommunity\.com|store\.steampowered\.com|help\.steampowered\.com|github\.com)\//, /^steam:\/\/(rungameid|install)\/\d+$/]
 function openExternalSafe(url: string): void {
   if (EXTERNAL_ALLOW.some((r) => r.test(url))) void shell.openExternal(url)
 }
@@ -147,6 +148,50 @@ function lockDownNavigation(w: BrowserWindow): void {
   })
   w.webContents.on('will-navigate', (e, url) => {
     if (!url.startsWith(process.env.ELECTRON_RENDERER_URL ?? 'file://')) e.preventDefault()
+  })
+}
+
+// ---- Installed status: re-read Steam's manifests now and then (cheap, local only) ----
+let installKnown = false
+async function refreshInstalled(): Promise<void> {
+  const root = await steamRoot()
+  if (!root) {
+    installKnown = false
+    return
+  }
+  const apps = installedApps(root)
+  installKnown = apps.length > 0
+  if (!installKnown) return
+  const ok = new Map(apps.map((a) => [a.appId, a.installed]))
+  let changed = false
+  library.update((lib) => {
+    for (const g of lib.games) {
+      const now = ok.get(g.appId) ?? false
+      if (g.installed !== now) {
+        g.installed = now
+        changed = true
+      }
+    }
+  })
+  if (changed) broadcast()
+}
+
+const PLAN_LABEL: Record<PlanWhen, string> = { today: 'later today', tomorrow: 'tomorrow', weekend: 'this weekend', someday: 'later' }
+
+/** One reminder a day for planned games (today/tomorrow) that still aren't installed. */
+function checkPlanReminders(): void {
+  const now = Date.now()
+  plans.update((p) => (p.list = pruneStale(p.list, now)))
+  const installed = new Map(library.get().games.map((g) => [g.appId, g.installed]))
+  const due = remindersDue(plans.get().list, (id) => installed.get(id), now)
+  if (!due.length) return
+  const today = localDateKey(now)
+  for (const p of due) {
+    notify(`Install ${p.name} ${p.date === today ? 'now' : 'tonight'}`, `It's planned for ${PLAN_LABEL[p.when]} but isn't installed yet. Start the download so it's ready to play.`)
+    logEvent('plan_install_reminder', { appId: p.appId, when: p.when })
+  }
+  plans.update((p) => {
+    for (const x of p.list) if (due.some((d) => d.appId === x.appId)) x.remindedOn = today
   })
 }
 
@@ -164,6 +209,11 @@ function buildState(): AppState {
     steamDetected: e.steamDetected,
     usage: e.usage,
     alarm: e.alarm,
+    installKnown,
+    plans: sortPlans(plans.get().list).map((p) => {
+      const g = lib.games.find((x) => x.appId === p.appId)
+      return { ...p, installed: installKnown ? g?.installed ?? false : null }
+    }),
     library: {
       count: lib.games.length,
       ownedCount: lib.games.filter((g) => (g.source ?? 'owned') === 'owned').length,
@@ -245,6 +295,7 @@ async function syncLibrary() {
     library.set({ games, lastSync: Date.now(), private: r.private, familyApi: family ? 'ok' : 'unavailable' })
     lastLibraryError = null
     logEvent('library_sync', { owned: r.games.length, shared, installedOnly: games.length - r.games.length - shared, private: r.private, familyApi: !!family, steamFolderFound: !!root })
+    installKnown = installed.length > 0
     void enrichLibrary()
     broadcast()
     return { ok: true as const, value: { count: r.games.length, private: r.private } }
@@ -356,6 +407,28 @@ function registerIpc(): void {
     logEvent(hidden ? 'suggestion_hidden' : 'suggestion_unhidden', { appId: id })
     broadcast()
   })
+  ipcMain.handle('addPlan', (_e, appId: number, when: PlanWhen) => {
+    const id = Math.floor(Number(appId))
+    const w: PlanWhen = ['today', 'tomorrow', 'weekend', 'someday'].includes(when) ? when : 'someday'
+    const g = library.get().games.find((x) => x.appId === id)
+    if (!g) return
+    plans.update((p) => (p.list = upsertPlan(p.list, { appId: id, name: g.name, when: w }, Date.now())))
+    logEvent('plan_added', { appId: id, when: w, installed: g.installed ?? null })
+    checkPlanReminders()
+    broadcast()
+  })
+  ipcMain.handle('removePlan', (_e, appId: number) => {
+    const id = Math.floor(Number(appId))
+    plans.update((p) => (p.list = p.list.filter((x) => x.appId !== id)))
+    logEvent('plan_removed', { appId: id })
+    broadcast()
+  })
+  ipcMain.handle('installGame', (_e, appId: number) => {
+    const id = Math.floor(Number(appId))
+    if (!id) return
+    logEvent('install_requested', { appId: id })
+    openExternalSafe(`steam://install/${id}`)
+  })
   ipcMain.handle('launchGame', (_e, appId: number, fromSuggestion: boolean) => {
     const id = Math.floor(Number(appId))
     if (!id) return
@@ -412,7 +485,20 @@ app.whenReady().then(() => {
   tray = new Tray(img)
   tray.on('click', () => showMain())
 
-  engine.startEngine({ onChange: broadcast, showAlarm, hideAlarm, notify })
+  engine.startEngine({
+    onChange: broadcast,
+    showAlarm,
+    hideAlarm,
+    notify,
+    // Playing a planned game completes the plan.
+    onSessionStart: (appId) => {
+      if (!plans.get().list.some((p) => p.appId === appId)) return
+      plans.update((p) => (p.list = p.list.filter((x) => x.appId !== appId)))
+      logEvent('plan_played', { appId })
+    }
+  })
+  void refreshInstalled().then(checkPlanReminders)
+  setInterval(() => void refreshInstalled().then(checkPlanReminders), 2 * 60_000)
   powerMonitor.on('suspend', () => engine.onSuspend())
   powerMonitor.on('resume', () => engine.onResume())
 

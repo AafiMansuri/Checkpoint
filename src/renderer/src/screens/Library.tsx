@@ -1,12 +1,12 @@
 import clsx from 'clsx'
-import { Eye, EyeOff, Play, RefreshCw, Search } from 'lucide-react'
+import { Download, Eye, EyeOff, Play, RefreshCw, Search } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { modeLabels, modesFor } from '@shared/modes'
 import type { AppState, GameMeta, OwnedGame } from '@shared/types'
-import { api, Button, fmtMin, GameArt, Input, PageTitle, Select, Tag } from '../components/ui'
+import { api, Button, fmtMin, GameArt, Input, PageTitle, PlanButton, Select, Tag } from '../components/ui'
 
 type Game = OwnedGame & { meta: GameMeta | null }
-type ModeFilter = 'all' | 'solo' | 'coop' | 'pvp' | 'family' | 'hidden'
+type ModeFilter = 'all' | 'installed' | 'notinstalled' | 'solo' | 'coop' | 'pvp' | 'family' | 'hidden'
 const HIDE_TAGS = ['Singleplayer', 'Multiplayer', 'Co-op', 'Online Co-Op', 'PvP']
 
 export default function Library({ state }: { state: AppState }) {
@@ -27,6 +27,8 @@ export default function Library({ state }: { state: AppState }) {
     if (sort === 'backlog') g = g.filter((x) => x.playtimeForever === 0)
     if (modeFilter === 'hidden') g = g.filter((x) => hidden.has(x.appId))
     else if (modeFilter === 'family') g = g.filter((x) => x.source === 'family')
+    else if (modeFilter === 'installed') g = g.filter((x) => x.installed === true)
+    else if (modeFilter === 'notinstalled') g = g.filter((x) => x.installed === false)
     else if (modeFilter !== 'all') {
       g = g.filter((x) => {
         const m = modesFor(x.meta)
@@ -71,7 +73,9 @@ export default function Library({ state }: { state: AppState }) {
           <option value="backlog">Never played</option>
         </Select>
         <Select value={modeFilter} onChange={(v) => setModeFilter(v as ModeFilter)} className="w-56">
-          <option value="all">All play modes</option>
+          <option value="all">Show everything</option>
+          {state.installKnown && <option value="installed">Installed</option>}
+          {state.installKnown && <option value="notinstalled">Not installed</option>}
           <option value="solo">Single-player</option>
           <option value="coop">Co-op</option>
           <option value="pvp">Competitive (PvP)</option>
@@ -88,19 +92,24 @@ export default function Library({ state }: { state: AppState }) {
           return (
             <div key={g.appId} className={clsx('group', isHidden && 'opacity-50')}>
               <div className="cut relative aspect-[2/3] overflow-hidden bg-panel transition group-hover:-translate-y-1">
-                <GameArt appId={g.appId} kind="capsule" className="absolute inset-0" />
+                <GameArt appId={g.appId} kind="capsule" className={g.installed === false ? 'absolute inset-0 saturate-[.35]' : 'absolute inset-0'} />
                 <div className="absolute inset-0 bg-gradient-to-t from-void/95 via-transparent to-transparent" />
                 <div className="absolute left-2 top-2 flex flex-col items-start gap-1 [&>span]:bg-void/90">
+                  {g.installed === false && <Tag tone="hot">Not installed</Tag>}
                   {g.source === 'family' && <Tag tone="warn">Family</Tag>}
                   {g.playtime2Weeks > 0 && <Tag tone="volt">Active</Tag>}
                   {g.playtimeForever === 0 && <Tag tone="plasma">New</Tag>}
                 </div>
                 <button
-                  onClick={() => api.launchGame(g.appId, false)}
+                  onClick={() => (g.installed === false ? api.installGame(g.appId) : api.launchGame(g.appId, false))}
                   className="absolute inset-0 flex items-center justify-center bg-void/40 opacity-0 transition group-hover:opacity-100"
-                  title="Play on Steam"
+                  title={g.installed === false ? 'Install with Steam' : 'Play on Steam'}
                 >
-                  <span className="cut-sm bg-volt p-3 text-void"><Play className="h-5 w-5 fill-current" /></span>
+                  {g.installed === false ? (
+                    <span className="cut-sm flex items-center gap-2 bg-plasma px-3 py-2.5 font-display text-xs font-bold uppercase tracking-wider text-void"><Download className="h-4 w-4" />Install</span>
+                  ) : (
+                    <span className="cut-sm bg-volt p-3 text-void"><Play className="h-5 w-5 fill-current" /></span>
+                  )}
                 </button>
                 <button
                   onClick={() => api.setHidden(g.appId, !isHidden)}
@@ -116,6 +125,9 @@ export default function Library({ state }: { state: AppState }) {
               <div className="mt-2 flex items-center justify-between gap-2 text-xs">
                 <span className="shrink-0 whitespace-nowrap tnum text-mute">{g.playtimeForever ? fmtMin(g.playtimeForever) : 'Unplayed'}</span>
                 <span className="truncate text-faint">{g.meta ? [genre, ...modes].filter(Boolean).slice(0, 2).join(' · ') : 'Scanning…'}</span>
+              </div>
+              <div className={clsx('mt-1.5 transition', !state.plans.some((p) => p.appId === g.appId) && 'opacity-0 group-hover:opacity-100')}>
+                <PlanButton appId={g.appId} plans={state.plans} align="left" />
               </div>
             </div>
           )

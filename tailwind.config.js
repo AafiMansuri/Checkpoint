@@ -7,7 +7,7 @@ module.exports = {
     extend: {
       colors: {
         void: '#0B0A12',
-        base: '#100E19',
+        deep: '#100E19',
         panel: '#16131F',
         raise: '#1F1B2B',
         edge: '#2E2840',

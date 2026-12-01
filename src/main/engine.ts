@@ -17,6 +17,7 @@ export interface EngineHooks {
   showAlarm(): void
   hideAlarm(): void
   notify(title: string, body: string): void
+  onSessionStart?(appId: number): void
 }
 
 export interface AlarmState {
@@ -98,6 +99,7 @@ function recordTick(appId: number | null, simulated: boolean, now: number): void
     const s: Session = { id: randomUUID(), appId, name: gameName(appId), start: now, end: null, lastSeen: now, simulated }
     sessions.update((store) => store.list.push(s))
     logEvent('session_start', { appId, simulated })
+    hooks.onSessionStart?.(appId)
   }
 }
 

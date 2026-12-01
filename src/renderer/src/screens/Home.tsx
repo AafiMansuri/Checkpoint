@@ -1,9 +1,9 @@
 import clsx from 'clsx'
-import { ChevronRight, Play as PlayIcon, Sparkles } from 'lucide-react'
+import { Check, ChevronRight, Download, Play as PlayIcon, Sparkles, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { isLikelyGame } from '@shared/modes'
 import type { AppState, DayTotal, GameMeta, OwnedGame } from '@shared/types'
-import { api, Button, fmtClock, fmtMin, GameArt, Label, Notice, SegmentBar, Tokens, useNow } from '../components/ui'
+import { api, Button, fmtClock, fmtMin, GameArt, Label, Notice, planLabel, SegmentBar, Tokens, useNow } from '../components/ui'
 
 type Game = OwnedGame & { meta: GameMeta | null }
 
@@ -104,9 +104,11 @@ export default function Home({ state, goPlay, goSettings }: { state: AppState; g
         </div>
       </section>
 
+      <UpNext state={state} canPlay={rem === null || rem > 0} />
+
       <div className="grid grid-cols-[1.3fr_1fr] gap-10">
         <section>
-          <Label n="01" right={<span className="text-xs text-mute">{fmtMin(u.weekMinutes)}{u.weekLimit ? ` / ${fmtMin(u.weekLimit)}` : ''}</span>}>This week</Label>
+          <Label n="02" right={<span className="text-xs text-mute">{fmtMin(u.weekMinutes)}{u.weekLimit ? ` / ${fmtMin(u.weekLimit)}` : ''}</span>}>This week</Label>
           <WeekStrip days={week} dailyLimit={u.todayLimit} />
           {u.weekLimit !== null && (
             <div className="mt-5">
@@ -117,7 +119,7 @@ export default function Home({ state, goPlay, goSettings }: { state: AppState; g
         </section>
 
         <section>
-          <Label n="02">Tonight's rules</Label>
+          <Label n="03">Tonight's rules</Label>
           <dl className="divide-y divide-edge/60 text-sm">
             <Row k="Rule set" v={u.isWeekendRules ? 'Weekend night' : 'School night'} />
             <Row k="Daily limit" v={u.todayLimit === null ? 'None' : fmtMin(u.todayLimit)} />
@@ -129,6 +131,55 @@ export default function Home({ state, goPlay, goSettings }: { state: AppState; g
         </section>
       </div>
     </div>
+  )
+}
+
+/** Games planned for later sessions, with install status and reminders. */
+function UpNext({ state, canPlay }: { state: AppState; canPlay: boolean }) {
+  const list = state.plans
+  const missing = list.filter((p) => p.installed === false).length
+  return (
+    <section>
+      <Label n="01" right={missing > 0 && <span className="text-xs text-warn">{missing} still to install</span>}>Up next</Label>
+      {list.length === 0 ? (
+        <div className="cut-sm stripes flex items-center justify-between gap-6 bg-panel/60 px-5 py-4 text-sm text-mute">
+          <span>Plan games for upcoming sessions from <b className="text-ink">What to play</b> or the <b className="text-ink">Library</b>. If one isn't installed yet, Checkpoint reminds you to download it in time.</span>
+        </div>
+      ) : (
+        <div className="grid grid-cols-3 gap-4">
+          {list.slice(0, 6).map((p) => {
+            const date = p.date ? new Date(p.date + 'T12:00:00') : null
+            return (
+              <div key={p.appId} className="cut group relative flex overflow-hidden bg-panel">
+                <GameArt appId={p.appId} className={clsx('w-[38%] shrink-0', p.installed === false && 'saturate-[.35]')} />
+                <div className="flex min-w-0 flex-1 flex-col p-3.5">
+                  <div className="label text-plasma">
+                    {planLabel(p.when)}{date && p.when !== 'today' ? ` · ${date.toLocaleDateString(undefined, { weekday: 'short' })}` : ''}
+                  </div>
+                  <div className="mt-1 truncate font-display text-base font-bold uppercase leading-tight">{p.name}</div>
+                  <div className="mt-auto flex items-center justify-between gap-2 pt-3">
+                    {p.installed === false ? (
+                      <>
+                        <span className="label text-warn">Not installed</span>
+                        <Button size="sm" variant="plasma" onClick={() => api.installGame(p.appId)}><Download className="h-3.5 w-3.5" />Install</Button>
+                      </>
+                    ) : (
+                      <>
+                        <span className="label flex items-center gap-1 text-volt">{p.installed && <><Check className="h-3 w-3" strokeWidth={3} />Ready</>}</span>
+                        <Button size="sm" variant="secondary" disabled={!canPlay} onClick={() => api.launchGame(p.appId, false)}><PlayIcon className="h-3 w-3 fill-current" />Play</Button>
+                      </>
+                    )}
+                  </div>
+                </div>
+                <button onClick={() => api.removePlan(p.appId)} title="Remove from Up next" className="cut-xs absolute right-1.5 top-1.5 bg-void/80 p-1 text-faint opacity-0 transition hover:text-ink group-hover:opacity-100">
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </section>
   )
 }
 

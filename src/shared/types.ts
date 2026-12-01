@@ -48,6 +48,22 @@ export interface OwnedGame {
   lastPlayed: number // epoch seconds, 0 = unknown/never
   /** Where the game came from. Missing = owned (older caches). */
   source?: 'owned' | 'family' | 'installed'
+  /** Fully installed on this PC. Undefined when we can't tell (no local Steam folder). */
+  installed?: boolean
+}
+
+export type PlanWhen = 'today' | 'tomorrow' | 'weekend' | 'someday'
+
+/** A game the player intends to play in a later session. */
+export interface Plan {
+  appId: number
+  name: string
+  when: PlanWhen
+  /** Local date (YYYY-MM-DD) the plan is for; null for "someday". */
+  date: string | null
+  addedAt: number
+  /** Local date the install reminder was last shown. */
+  remindedOn?: string
 }
 
 export interface GameMeta {
@@ -86,6 +102,9 @@ export interface AppState {
     closeAt: number | null // when the game will be force-closed (if enabled)
     reason: 'daily' | 'weekly' | null
   }
+  plans: (Plan & { installed: boolean | null })[]
+  /** Whether installed/not-installed status is available on this PC. */
+  installKnown: boolean
   library: {
     count: number
     lastSync: number | null
@@ -108,6 +127,7 @@ export interface Suggestion {
   style: string // e.g. "Quick runs", "Story chapter"
   modes: string[] // badges, e.g. ["Solo", "Co-op"]
   shared: boolean // available through Steam Family Sharing
+  installed: boolean | null // null = unknown on this PC
 }
 
 /** "Who's playing?" filter for suggestions. */
@@ -148,6 +168,9 @@ export interface CheckpointApi {
   getLibrary(): Promise<(OwnedGame & { meta: GameMeta | null })[]>
   suggest(minutes: number, mode: PlayMode): Promise<Suggestion[]>
   setHidden(appId: number, hidden: boolean): Promise<void>
+  addPlan(appId: number, when: PlanWhen): Promise<void>
+  removePlan(appId: number): Promise<void>
+  installGame(appId: number): Promise<void>
   launchGame(appId: number, fromSuggestion: boolean): Promise<void>
   // alarm
   requestExtension(phrase: string): Promise<Result<true>>

@@ -205,6 +205,13 @@ export function suggest(
     }
     if (mode === 'solo' && !m.known) score -= 0.1 // can't confirm it has a single-player mode yet
 
+    // A download can eat the whole session, so games that aren't installed rank lower for "now".
+    let installReason: string | null = null
+    if (g.installed === false) {
+      score -= available < 90 ? 0.3 : 0.15
+      installReason = 'Not installed yet: plan it for later, or start the download now'
+    }
+
     let personalReason: string | null = null
     const daysSince = g.lastPlayed > 0 ? (nowSec - g.lastPlayed) / 86400 : null
     if (g.playtime2Weeks > 0) {
@@ -233,10 +240,11 @@ export function suggest(
       name: g.name,
       fitMinutes: [profile.min, profile.max],
       score,
-      reasons: [sessionReason, modeReason, personalReason].filter((r): r is string => !!r),
+      reasons: [sessionReason, modeReason, personalReason, installReason].filter((r): r is string => !!r),
       style: profile.style,
       modes: modeLabels(m),
-      shared: g.source === 'family'
+      shared: g.source === 'family',
+      installed: g.installed === undefined ? null : g.installed
     })
   }
 

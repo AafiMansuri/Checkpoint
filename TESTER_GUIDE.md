@@ -30,6 +30,7 @@ Pick a preset or set your own. Then just use Steam as usual. Checkpoint lives in
 
 - **Home:** check how much time you have left today and this week.
 - **What to play:** pick an amount of time and see if the suggestions make sense. Tell us when they don't!
+- **Plan ahead:** hit **Plan** on a game you don't have installed and pick *Tomorrow*. It shows under **Up next** on Home, with an Install button and a reminder notification.
 - **The alarm:** to see it without waiting hours, open **Settings** and set the school-night/weekend limit to a couple of minutes more than you've played today, then launch any game. Try the 15-minute extension too.
 - **Auto-close (optional):** turn on "Close the game automatically" with a 1-minute grace period, and try it with a game where losing progress doesn't matter.
 

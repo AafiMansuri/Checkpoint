@@ -1,8 +1,8 @@
 import clsx from 'clsx'
-import { EyeOff, Play as PlayIcon, RefreshCw, Shuffle, Swords, User, Users } from 'lucide-react'
+import { Download, EyeOff, Play as PlayIcon, RefreshCw, Shuffle, Swords, User, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import type { AppState, PlayMode, Suggestion } from '@shared/types'
-import { api, Button, fmtMin, GameArt, Label, Notice, PageTitle, Tag } from '../components/ui'
+import type { AppState, Plan, PlayMode, Suggestion } from '@shared/types'
+import { api, Button, fmtMin, GameArt, Label, Notice, PageTitle, PlanButton, Tag } from '../components/ui'
 
 const PRESETS = [20, 45, 90, 180]
 
@@ -55,7 +55,9 @@ export default function Play({ state, initialMinutes }: { state: AppState; initi
   }, [minutes, mode, state.library.count, state.settings.hiddenGames.length])
 
   const launch = (s: Suggestion) => {
-    void api.launchGame(s.appId, true)
+    // Not installed: open Steam's install dialog instead of launching.
+    if (s.installed === false) void api.installGame(s.appId)
+    else void api.launchGame(s.appId, true)
     setLaunched(s.appId)
   }
   const hide = async (s: Suggestion) => {
@@ -136,11 +138,11 @@ export default function Play({ state, initialMinutes }: { state: AppState; initi
             )}
             {list && list.length === 0 && <Notice tone="info" title="Nothing fits yet">{MODES.find((m) => m.id === mode)!.empty}</Notice>}
             <div className={clsx('transition-opacity', loading && 'opacity-50')}>
-              {top && <TopPick s={top} launched={launched === top.appId} onPlay={() => launch(top)} onHide={() => hide(top)} />}
+              {top && <TopPick s={top} plans={state.plans} launched={launched === top.appId} onPlay={() => launch(top)} onHide={() => hide(top)} />}
               {rest.length > 0 && (
                 <div className="mt-5 grid grid-cols-4 gap-4">
                   {rest.map((s) => (
-                    <Capsule key={s.appId} s={s} launched={launched === s.appId} onPlay={() => launch(s)} onHide={() => hide(s)} />
+                    <Capsule key={s.appId} s={s} plans={state.plans} launched={launched === s.appId} onPlay={() => launch(s)} onHide={() => hide(s)} />
                   ))}
                 </div>
               )}
@@ -174,6 +176,7 @@ function Chip({ active, onClick, children, accent }: { active: boolean; onClick:
 function Tags({ s }: { s: Suggestion }) {
   return (
     <div className="flex flex-wrap gap-1.5">
+      {s.installed === false && <Tag tone="hot">Not installed</Tag>}
       <Tag tone="plasma">{s.style}</Tag>
       {s.shared && <Tag tone="warn">Family</Tag>}
       {s.modes.map((m) => <Tag key={m} tone="volt">{m}</Tag>)}
@@ -181,7 +184,14 @@ function Tags({ s }: { s: Suggestion }) {
   )
 }
 
-function TopPick({ s, launched, onPlay, onHide }: { s: Suggestion; launched: boolean; onPlay: () => void; onHide: () => void }) {
+function ActionLabel({ s, launched }: { s: Suggestion; launched: boolean }) {
+  if (s.installed === false) return <><Download className="h-4 w-4" />{launched ? 'Opening Steam…' : 'Install'}</>
+  return <><PlayIcon className="h-4 w-4 fill-current" />{launched ? 'Launching…' : 'Play now'}</>
+}
+
+type CardProps = { s: Suggestion; plans: Plan[]; launched: boolean; onPlay: () => void; onHide: () => void }
+
+function TopPick({ s, plans, launched, onPlay, onHide }: CardProps) {
   return (
     <div className="cut relative overflow-hidden bg-panel">
       <GameArt appId={s.appId} kind="hero" className="absolute inset-0" />
@@ -198,27 +208,30 @@ function TopPick({ s, launched, onPlay, onHide }: { s: Suggestion; launched: boo
           </ul>
         </div>
         <div className="ml-auto flex flex-col items-end justify-end gap-2">
-          <Button size="lg" onClick={onPlay}><PlayIcon className="h-4 w-4 fill-current" />{launched ? 'Launching…' : 'Play now'}</Button>
-          <Button size="sm" variant="ghost" onClick={onHide} title="Don't suggest this game again"><EyeOff className="h-3.5 w-3.5" />Not for me</Button>
+          <Button size="lg" variant={s.installed === false ? 'plasma' : 'primary'} onClick={onPlay}><ActionLabel s={s} launched={launched} /></Button>
+          <div className="flex gap-1">
+            <PlanButton appId={s.appId} plans={plans} />
+            <Button size="sm" variant="ghost" onClick={onHide} title="Don't suggest this game again"><EyeOff className="h-3.5 w-3.5" />Not for me</Button>
+          </div>
         </div>
       </div>
     </div>
   )
 }
 
-function Capsule({ s, launched, onPlay, onHide }: { s: Suggestion; launched: boolean; onPlay: () => void; onHide: () => void }) {
+function Capsule({ s, plans, launched, onPlay, onHide }: CardProps) {
   return (
     <div className="group flex flex-col">
       <div className="cut relative aspect-[2/3] overflow-hidden bg-panel transition group-hover:-translate-y-1">
-        <GameArt appId={s.appId} kind="capsule" className="absolute inset-0" />
+        <GameArt appId={s.appId} kind="capsule" className={s.installed === false ? 'absolute inset-0 saturate-[.35]' : 'absolute inset-0'} />
         <div className="absolute inset-0 bg-gradient-to-t from-void via-void/30 to-transparent opacity-90" />
         <div className="absolute inset-x-0 bottom-0 p-3">
           <div className="label mb-1 text-volt">~{s.fitMinutes[0]}–{s.fitMinutes[1]} min</div>
           <div className="font-display text-lg font-bold uppercase leading-tight">{s.name}</div>
         </div>
         <button onClick={onPlay} className="absolute inset-0 flex items-center justify-center opacity-0 transition group-hover:opacity-100" title="Play">
-          <span className="cut-sm flex items-center gap-2 bg-volt px-4 py-2 font-display text-xs font-bold uppercase tracking-wider text-void">
-            <PlayIcon className="h-3.5 w-3.5 fill-current" />{launched ? 'Launching…' : 'Play'}
+          <span className={`cut-sm flex items-center gap-2 px-4 py-2 font-display text-xs font-bold uppercase tracking-wider text-void ${s.installed === false ? 'bg-plasma' : 'bg-volt'}`}>
+            <ActionLabel s={s} launched={launched} />
           </span>
         </button>
         <button onClick={onHide} title="Not for me" className="cut-xs absolute right-2 top-2 bg-void/80 p-1.5 text-mute opacity-0 transition hover:text-ink group-hover:opacity-100">
@@ -227,6 +240,7 @@ function Capsule({ s, launched, onPlay, onHide }: { s: Suggestion; launched: boo
       </div>
       <div className="mt-2.5"><Tags s={s} /></div>
       <p className="mt-1.5 line-clamp-3 text-[13px] leading-snug text-mute" title={s.reasons.join('\n')}>{s.reasons[0]}</p>
+      <div className="mt-2"><PlanButton appId={s.appId} plans={plans} align="left" /></div>
     </div>
   )
 }

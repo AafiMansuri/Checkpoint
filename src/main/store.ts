@@ -4,7 +4,7 @@
 import { app } from 'electron'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import type { GameMeta, LoggedEvent, OwnedGame, Session, Settings } from '../shared/types'
+import type { GameMeta, LoggedEvent, OwnedGame, Plan, Session, Settings } from '../shared/types'
 
 class JsonFile<T> {
   // Loaded lazily on first use, so the data folder can be chosen at startup before anything reads it.
@@ -94,8 +94,9 @@ export const daily = new JsonFile<{ byDay: Record<string, { extensions: number; 
   () => ({ byDay: {} })
 )
 export const events = new JsonFile<{ list: LoggedEvent[] }>('events.json', () => ({ list: [] }))
+export const plans = new JsonFile<{ list: Plan[] }>('plans.json', () => ({ list: [] }))
 
-const all = [settings, sessions, library, metaCache, daily, events]
+const all = [settings, sessions, library, metaCache, daily, events, plans]
 
 export function flushAll(): void {
   for (const f of all) {
