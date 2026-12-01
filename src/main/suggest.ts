@@ -86,7 +86,11 @@ export const TAG_PROFILES: Record<string, Profile> = {
   'Grand Strategy': P(90, 180, 300, 'A big strategy session'),
   '4X': P(90, 150, 300, 'A big strategy session'),
   MMORPG: P(60, 120, 240, 'A long MMO session'),
-  MMO: P(60, 120, 240, 'A long MMO session')
+  MMO: P(60, 120, 240, 'A long MMO session'),
+  // Games added by the user carry one of these instead of Steam tags.
+  'Quick game': P(10, 25, 45, 'Quick session'),
+  'Medium game': P(30, 60, 90, 'A regular session'),
+  'Long game': P(60, 120, 240, 'A long session')
 }
 
 const DEFAULT_PROFILE = P(30, 60, 120, 'A regular session')

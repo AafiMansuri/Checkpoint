@@ -5,6 +5,7 @@ A desktop companion for your Steam library that helps you game in a way that's b
 - **Tracks your playtime** automatically while you play Steam games.
 - **Holds you to limits you set**, with a heads-up before the limit, an alarm when it's reached, and an optional auto-close after a grace period to save.
 - **Suggests what to play** from your own library, based on how much time you have and who you're playing with.
+- **Works beyond Steam.** Add games from Epic, Riot, GOG or anywhere else, and they're tracked the same way.
 
 Everything runs on your PC. There's no server, no account and no sync.
 
@@ -15,6 +16,8 @@ Everything runs on your PC. There's no server, no account and no sync.
 Windows 10 or 11 with Steam installed. Older versions are on the [Releases page](https://github.com/AafiMansuri/Checkpoint/releases).
 
 **Contents:** [Getting started](#getting-started) · [Using Checkpoint](#using-checkpoint) · [Troubleshooting](#troubleshooting) · [Privacy](#privacy) · [For developers](#for-developers)
+
+📄 **[Project overview (PDF)](docs/Checkpoint-Project-Overview.pdf)**: a short, plain-language tour of what Checkpoint does and how it's built.
 
 ---
 
@@ -79,6 +82,14 @@ Whichever runs out first applies. Then use Steam as usual. Checkpoint lives in t
 
 **Home** shows your time left, what you're playing and your **Up next** plans (see the screenshot at the top). Games that aren't installed get an **Install** button and a reminder before the day you planned them.
 
+**Games outside Steam.** In **Library**, click **Add a game** and choose one of:
+
+- **Find installed games:** imports games from Epic Games, GOG Galaxy and Riot (VALORANT, League of Legends).
+- **Pick from running apps:** start the game first, then pick it from the list. Works for any game.
+- **Browse for the program:** choose the game's `.exe` yourself.
+
+Give it a session length (quick, medium or long) and how it's played, plus cover art if you like. From then on it's tracked, limited and suggested just like a Steam game. To change or remove it, hover over its card and click the pencil.
+
 <img src="docs/screenshots/alarm.jpg" alt="The alarm window with a countdown and the extension box" width="340" align="right">
 
 **When you hit your limit,** an alarm window appears with a soft chime that keeps playing until the game closes. You can extend by 15 minutes by typing *"I choose to keep playing"* (up to twice a day by default).
@@ -92,6 +103,9 @@ Whichever runs out first applies. Then use Steam as usual. Checkpoint lives in t
 ---
 
 ## Troubleshooting
+
+**A game I added isn't being detected.**
+Some games (often ones with anti-cheat) run under a different program name than the one you picked. Remove the game, start it, then add it again with **Add a game → Pick from running apps**. That records the name it actually runs under.
 
 **Steam won't give me an API key.**
 Make sure the Steam Guard Mobile Authenticator is on (see [Before you begin](#before-you-begin)). Steam also doesn't issue keys to *limited* accounts, meaning accounts that haven't spent at least $5 in the Steam store.
@@ -175,6 +189,7 @@ resources/    App and tray icons
 | Alarm | [`Alarm.tsx`](src/renderer/src/screens/Alarm.tsx) | An always-on-top window with a chime that slowly gets louder until the game closes. |
 | Auto-close | `closeGame()` in [`detector.ts`](src/main/detector.ts) | Finds the game's folder from Steam's manifests and asks its processes to close, like clicking X. Forces them only if they're still open 10 s later. |
 | Suggestions | [`suggest.ts`](src/main/suggest.ts) | Each Steam tag maps to a typical session length (e.g. *Roguelike* 15–60 min, *Open World* 60–240 min). Games are scored by fit, then by personal signals: playing lately, old favorites, untouched backlog. Online matches get ~10 min of queue time added and rank lower in short windows, since they can't be paused. |
+| Games outside Steam | [`customGames.ts`](src/main/customGames.ts), [`customCore.ts`](src/main/customCore.ts), [`launchers.ts`](src/main/launchers.ts) | **Library → Add a game.** Import from Epic (install manifests), GOG (registry) and Riot (VALORANT, League), pick a running app, or browse for the `.exe`. Added games are spotted by program name in the process list every 5 s, and get limits, the alarm, auto-close, suggestions and plans like Steam games. Their playtime comes from Checkpoint's own sessions. |
 | Play modes | [`modes.ts`](src/shared/modes.ts) | Solo / co-op / local co-op / PvP / MMO, from Steam store categories with SteamSpy tags as a fallback. |
 | Family Sharing | [`localSteam.ts`](src/main/localSteam.ts), [`mergeLibrary.ts`](src/main/mergeLibrary.ts) | `GetOwnedGames` skips shared games, so Checkpoint also tries Steam's family endpoints and reads the Steam client's local files: `appmanifest_*.acf` (`LastOwner` marks shared games) and `localconfig.vdf` (playtime). |
 | Installed status & Up next | [`plans.ts`](src/main/plans.ts), `refreshInstalled()` in [`index.ts`](src/main/index.ts) | Manifests are re-read every 2 min. Uninstalled games rank lower and offer `steam://install/<id>`. Plans show under **Up next**, with a daily reminder to install a game planned for today or tomorrow. |

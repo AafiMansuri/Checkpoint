@@ -73,7 +73,58 @@ export interface GameMeta {
   /** Steam store categories, e.g. "Single-player", "Online PvP", "Online Co-op". Missing in old caches. */
   categories?: string[]
   fetchedAt: number
-  source: 'steamspy' | 'store' | 'none'
+  source: 'steamspy' | 'store' | 'none' | 'custom'
+}
+
+// ---------- Games added by the user (not from Steam) ----------
+export type SessionStyle = 'quick' | 'medium' | 'long'
+export type CustomMode = 'solo' | 'coop' | 'pvp'
+export type CustomSource = 'manual' | 'epic' | 'gog' | 'riot'
+
+/** How to start a custom game: open a launcher link, or run a program (optionally with arguments). */
+export type LaunchSpec = { kind: 'uri'; target: string } | { kind: 'exe'; path: string; args?: string[] }
+
+export interface CustomGame {
+  /** Negative, so it never collides with a Steam App ID. */
+  id: number
+  name: string
+  /** Program names to look for in the running-process list, lowercase (e.g. "valorant-win64-shipping.exe"). */
+  processNames: string[]
+  exePath: string | null
+  launch: LaunchSpec | null
+  source: CustomSource
+  style: SessionStyle
+  modes: CustomMode[]
+  addedAt: number
+  /** Changes whenever cover art is set, to bust the image cache. Null = no art. */
+  artVersion: number | null
+}
+
+/** What the "Add a game" form sends. `artPath` is a local image to use as cover art. */
+export interface CustomGameInput {
+  id?: number
+  name: string
+  processNames: string[]
+  exePath: string | null
+  launch: LaunchSpec | null
+  source: CustomSource
+  style: SessionStyle
+  modes: CustomMode[]
+  artPath?: string | null
+  removeArt?: boolean
+}
+
+/** A game found in another launcher's install data, ready to import. */
+export interface FoundGame extends Omit<CustomGameInput, 'id' | 'artPath' | 'removeArt'> {
+  key: string
+}
+
+/** A program with a window that's running right now. */
+export interface RunningApp {
+  processName: string
+  path: string | null
+  title: string
+  suggestedName: string
 }
 
 export type AlarmPhase = 'none' | 'alarm' | 'closing' | 'done'
@@ -103,6 +154,7 @@ export interface AppState {
     reason: 'daily' | 'weekly' | null
   }
   plans: (Plan & { installed: boolean | null })[]
+  customGames: CustomGame[]
   /** Whether installed/not-installed status is available on this PC. */
   installKnown: boolean
   library: {
@@ -171,6 +223,14 @@ export interface CheckpointApi {
   addPlan(appId: number, when: PlanWhen): Promise<void>
   removePlan(appId: number): Promise<void>
   installGame(appId: number): Promise<void>
+  // games added by the user
+  pickExe(): Promise<{ path: string; processName: string; suggestedName: string } | null>
+  listRunningApps(): Promise<RunningApp[]>
+  scanLaunchers(): Promise<FoundGame[]>
+  pickArt(): Promise<string | null>
+  saveCustomGame(input: CustomGameInput): Promise<Result<CustomGame>>
+  importCustomGames(list: FoundGame[]): Promise<number>
+  removeCustomGame(id: number): Promise<void>
   launchGame(appId: number, fromSuggestion: boolean): Promise<void>
   // alarm
   requestExtension(phrase: string): Promise<Result<true>>

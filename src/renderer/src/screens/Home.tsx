@@ -233,8 +233,8 @@ function Notices({ state, goSettings }: { state: AppState; goSettings: () => voi
       state.isWindows ? (
         <Notice key="steam" tone="info" title="Steam isn't running">Checkpoint starts tracking automatically when you launch a game through Steam.</Notice>
       ) : (
-        <Notice key="steam" tone="info" title="Live detection is Windows-only" action={state.demoTools ? <Button size="sm" variant="secondary" onClick={goSettings}>Try a demo session</Button> : undefined}>
-          You can still browse suggestions{state.demoTools ? ', or simulate a session in Settings to see limits and the alarm' : ''}.
+        <Notice key="steam" tone="info" title="Steam game detection is Windows-only" action={state.demoTools ? <Button size="sm" variant="secondary" onClick={goSettings}>Try a demo session</Button> : undefined}>
+          Games you add yourself in the Library are still tracked here{state.demoTools ? ', and you can simulate a session in Settings to see limits and the alarm' : ''}.
         </Notice>
       )
     )

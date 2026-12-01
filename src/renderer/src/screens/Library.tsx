@@ -1,12 +1,14 @@
 import clsx from 'clsx'
-import { Download, Eye, EyeOff, Play, RefreshCw, Search } from 'lucide-react'
+import { Download, Eye, EyeOff, Pencil, Play, Plus, RefreshCw, Search } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { modeLabels, modesFor } from '@shared/modes'
-import type { AppState, GameMeta, OwnedGame } from '@shared/types'
+import type { AppState, CustomGame, GameMeta, OwnedGame } from '@shared/types'
+import AddGame from '../components/AddGame'
 import { api, Button, fmtMin, GameArt, Input, PageTitle, PlanButton, Select, Tag } from '../components/ui'
 
 type Game = OwnedGame & { meta: GameMeta | null }
-type ModeFilter = 'all' | 'installed' | 'notinstalled' | 'solo' | 'coop' | 'pvp' | 'family' | 'hidden'
+type ModeFilter = 'all' | 'installed' | 'notinstalled' | 'solo' | 'coop' | 'pvp' | 'family' | 'custom' | 'hidden'
+const SOURCE_TAG = { epic: 'Epic', gog: 'GOG', riot: 'Riot', manual: 'Added' } as const
 const HIDE_TAGS = ['Singleplayer', 'Multiplayer', 'Co-op', 'Online Co-Op', 'PvP']
 
 export default function Library({ state }: { state: AppState }) {
@@ -15,11 +17,14 @@ export default function Library({ state }: { state: AppState }) {
   const [sort, setSort] = useState<'recent' | 'most' | 'name' | 'backlog'>('recent')
   const [modeFilter, setModeFilter] = useState<ModeFilter>('all')
   const [syncing, setSyncing] = useState(false)
+  // null = closed, 'new' = add flow, or the game being edited
+  const [dialog, setDialog] = useState<'new' | CustomGame | null>(null)
+  const customById = useMemo(() => new Map(state.customGames.map((g) => [g.id, g])), [state.customGames])
   const hidden = useMemo(() => new Set(state.settings.hiddenGames), [state.settings.hiddenGames])
 
   useEffect(() => {
     void api.getLibrary().then(setGames)
-  }, [state.library.count, state.library.lastSync, Math.floor(state.library.enrichDone / 20)])
+  }, [state.library.count, state.library.lastSync, Math.floor(state.library.enrichDone / 20), state.customGames])
 
   const shown = useMemo(() => {
     const needle = q.toLowerCase()
@@ -27,6 +32,7 @@ export default function Library({ state }: { state: AppState }) {
     if (sort === 'backlog') g = g.filter((x) => x.playtimeForever === 0)
     if (modeFilter === 'hidden') g = g.filter((x) => hidden.has(x.appId))
     else if (modeFilter === 'family') g = g.filter((x) => x.source === 'family')
+    else if (modeFilter === 'custom') g = g.filter((x) => x.appId < 0)
     else if (modeFilter === 'installed') g = g.filter((x) => x.installed === true)
     else if (modeFilter === 'notinstalled') g = g.filter((x) => x.installed === false)
     else if (modeFilter !== 'all') {
@@ -54,12 +60,19 @@ export default function Library({ state }: { state: AppState }) {
         title="Library"
         sub={
           <>
-            <span className="font-display font-semibold text-ink">{state.library.count}</span> games
+            <span className="font-display font-semibold text-ink">{state.library.count + state.customGames.length}</span> games
             {state.library.sharedCount > 0 && <> · <span className="font-display font-semibold text-warn">{state.library.sharedCount}</span> via Family Sharing</>}
+            {state.customGames.length > 0 && <> · <span className="font-display font-semibold text-plasma">{state.customGames.length}</span> added by you</>}
           </>
         }
-        right={<Button variant="secondary" onClick={sync} busy={syncing}><RefreshCw className="h-3.5 w-3.5" />Sync now</Button>}
+        right={
+          <div className="flex gap-2">
+            <Button variant="secondary" onClick={sync} busy={syncing}><RefreshCw className="h-3.5 w-3.5" />Sync Steam</Button>
+            <Button onClick={() => setDialog('new')}><Plus className="h-4 w-4" />Add a game</Button>
+          </div>
+        }
       />
+      {dialog && <AddGame editing={dialog === 'new' ? null : dialog} onClose={() => setDialog(null)} />}
 
       <div className="mb-6 flex gap-2">
         <div className="relative flex-1">
@@ -80,6 +93,7 @@ export default function Library({ state }: { state: AppState }) {
           <option value="coop">Co-op</option>
           <option value="pvp">Competitive (PvP)</option>
           <option value="family">Family Sharing ({state.library.sharedCount})</option>
+          <option value="custom">Added by you ({state.customGames.length})</option>
           <option value="hidden">Hidden ({hidden.size})</option>
         </Select>
       </div>
@@ -87,6 +101,7 @@ export default function Library({ state }: { state: AppState }) {
       <div className="grid grid-cols-5 gap-x-4 gap-y-6">
         {shown.slice(0, 300).map((g) => {
           const isHidden = hidden.has(g.appId)
+          const custom = customById.get(g.appId)
           const modes = g.meta ? modeLabels(modesFor(g.meta)) : []
           const genre = (g.meta?.tags.length ? g.meta.tags : g.meta?.genres ?? []).find((t) => !HIDE_TAGS.includes(t))
           return (
@@ -97,13 +112,14 @@ export default function Library({ state }: { state: AppState }) {
                 <div className="absolute left-2 top-2 flex flex-col items-start gap-1 [&>span]:bg-void/90">
                   {g.installed === false && <Tag tone="hot">Not installed</Tag>}
                   {g.source === 'family' && <Tag tone="warn">Family</Tag>}
+                  {custom && <Tag tone="plasma">{SOURCE_TAG[custom.source]}</Tag>}
                   {g.playtime2Weeks > 0 && <Tag tone="volt">Active</Tag>}
                   {g.playtimeForever === 0 && <Tag tone="plasma">New</Tag>}
                 </div>
                 <button
                   onClick={() => (g.installed === false ? api.installGame(g.appId) : api.launchGame(g.appId, false))}
                   className="absolute inset-0 flex items-center justify-center bg-void/40 opacity-0 transition group-hover:opacity-100"
-                  title={g.installed === false ? 'Install with Steam' : 'Play on Steam'}
+                  title={g.installed === false ? 'Install with Steam' : custom ? 'Play' : 'Play on Steam'}
                 >
                   {g.installed === false ? (
                     <span className="cut-sm flex items-center gap-2 bg-plasma px-3 py-2.5 font-display text-xs font-bold uppercase tracking-wider text-void"><Download className="h-4 w-4" />Install</span>
@@ -118,6 +134,15 @@ export default function Library({ state }: { state: AppState }) {
                 >
                   {isHidden ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                 </button>
+                {custom && (
+                  <button
+                    onClick={() => setDialog(custom)}
+                    className="cut-xs absolute right-2 top-10 bg-void/80 p-1.5 text-mute opacity-0 transition hover:text-ink group-hover:opacity-100"
+                    title="Edit this game"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                )}
                 <div className="absolute inset-x-0 bottom-0 p-2.5">
                   <div className="font-display text-[15px] font-bold uppercase leading-tight">{g.name}</div>
                 </div>

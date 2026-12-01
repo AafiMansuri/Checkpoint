@@ -4,7 +4,7 @@
 import { app } from 'electron'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import type { GameMeta, LoggedEvent, OwnedGame, Plan, Session, Settings } from '../shared/types'
+import type { CustomGame, GameMeta, LoggedEvent, OwnedGame, Plan, Session, Settings } from '../shared/types'
 
 class JsonFile<T> {
   // Loaded lazily on first use, so the data folder can be chosen at startup before anything reads it.
@@ -95,8 +95,9 @@ export const daily = new JsonFile<{ byDay: Record<string, { extensions: number; 
 )
 export const events = new JsonFile<{ list: LoggedEvent[] }>('events.json', () => ({ list: [] }))
 export const plans = new JsonFile<{ list: Plan[] }>('plans.json', () => ({ list: [] }))
+export const customGames = new JsonFile<{ list: CustomGame[] }>('custom-games.json', () => ({ list: [] }))
 
-const all = [settings, sessions, library, metaCache, daily, events, plans]
+const all = [settings, sessions, library, metaCache, daily, events, plans, customGames]
 
 export function flushAll(): void {
   for (const f of all) {
@@ -111,6 +112,7 @@ export function flushAll(): void {
 export function resetAll(): void {
   for (const f of all) f.reset()
   rmSync(join(app.getPath('userData'), 'steam-key.bin'), { force: true })
+  rmSync(join(app.getPath('userData'), 'art'), { recursive: true, force: true })
 }
 
 /** Records an event only if the user opted in. `force` is for things the user explicitly wrote (feedback). */

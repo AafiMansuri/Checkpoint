@@ -1,7 +1,11 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, powerMonitor, shell, Tray } from 'electron'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { EXTENSION_PHRASE, type AppState, type Limits, type PlanWhen, type PlayMode, type Settings } from '../shared/types'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, powerMonitor, protocol, shell, Tray } from 'electron'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { basename, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { EXTENSION_PHRASE, type AppState, type CustomGameInput, type FoundGame, type Limits, type PlanWhen, type PlayMode, type Settings } from '../shared/types'
+import { nameFromPath, normalize } from './customCore'
+import { allGames, allMeta, findCustom, launchCustom, listRunningApps } from './customGames'
+import { scanLaunchers } from './launchers'
 import * as engine from './engine'
 import { history } from './history'
 import { enrichLibrary, enrichProgress, setMetaListener } from './metadata'
@@ -10,7 +14,7 @@ import { getFamilySharedGames, getOwnedGames, resolveProfile, SteamError, valida
 import { installedApps, localPlaytime, steamRoot } from './localSteam'
 import { mergeLibrary } from './mergeLibrary'
 import { pruneStale, remindersDue, sortPlans, upsertPlan } from './plans'
-import { defaultSettings, events, flushAll, library, logEvent, metaCache, plans, resetAll, sessions, settings } from './store'
+import { customGames, defaultSettings, events, flushAll, library, logEvent, plans, resetAll, sessions, settings } from './store'
 import { suggest } from './suggest'
 import { localDateKey } from './time'
 
@@ -137,7 +141,7 @@ function notify(title: string, body: string): void {
 }
 
 // Only allow opening a few known sites externally; never navigate the app windows elsewhere.
-const EXTERNAL_ALLOW = [/^https:\/\/(steamcommunity\.com|store\.steampowered\.com|help\.steampowered\.com|github\.com)\//, /^steam:\/\/(rungameid|install)\/\d+$/]
+const EXTERNAL_ALLOW = [/^https:\/\/(steamcommunity\.com|store\.steampowered\.com|help\.steampowered\.com|github\.com)\//, /^steam:\/\/(rungameid|install)\/\d+$/, /^com\.epicgames\.launcher:\/\/apps\/[\w%.:-]+\?action=launch&silent=true$/]
 function openExternalSafe(url: string): void {
   if (EXTERNAL_ALLOW.some((r) => r.test(url))) void shell.openExternal(url)
 }
@@ -195,6 +199,18 @@ function checkPlanReminders(): void {
   })
 }
 
+// ---- Cover art for games the user added, served to the UI as cp-art://game/<id> ----
+const artFile = (id: number) => join(app.getPath('userData'), 'art', `${-id}.jpg`)
+function saveArt(id: number, src: string): void {
+  const img = nativeImage.createFromPath(src)
+  if (img.isEmpty()) throw new Error("That image couldn't be read. Try a JPG or PNG.")
+  const { width } = img.getSize()
+  const out = width > 600 ? img.resize({ width: 600, quality: 'best' }) : img
+  mkdirSync(join(app.getPath('userData'), 'art'), { recursive: true })
+  writeFileSync(artFile(id), out.toJPEG(85))
+}
+protocol.registerSchemesAsPrivileged([{ scheme: 'cp-art', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
+
 function buildState(): AppState {
   const e = engine.engineState()
   const lib = library.get()
@@ -210,7 +226,9 @@ function buildState(): AppState {
     usage: e.usage,
     alarm: e.alarm,
     installKnown,
+    customGames: customGames.get().list,
     plans: sortPlans(plans.get().list).map((p) => {
+      if (p.appId < 0) return { ...p, installed: null }
       const g = lib.games.find((x) => x.appId === p.appId)
       return { ...p, installed: installKnown ? g?.installed ?? false : null }
     }),
@@ -381,17 +399,17 @@ function registerIpc(): void {
   })
 
   ipcMain.handle('getLibrary', () => {
-    const meta = metaCache.get().byId
-    return library.get().games
-      .map((g) => ({ ...g, meta: meta[g.appId] ?? null }))
+    const meta = allMeta()
+    return allGames()
+      .map((g) => ({ ...g, meta: meta.get(g.appId) ?? null }))
       .sort((a, b) => b.lastPlayed - a.lastPlayed || b.playtimeForever - a.playtimeForever)
   })
   ipcMain.handle('suggest', (_e, minutes: number, mode: PlayMode) => {
     const m = Math.max(5, Math.min(600, Math.round(Number(minutes) || 60)))
     const pm: PlayMode = ['any', 'solo', 'friends', 'competitive'].includes(mode) ? mode : 'any'
-    const metaMap = new Map(Object.values(metaCache.get().byId).map((x) => [x.appId, x]))
+    const metaMap = allMeta()
     const hidden = new Set(settings.get().hiddenGames)
-    const out = suggest(m, library.get().games, metaMap, Date.now(), localDateKey(Date.now()), { mode: pm, hidden })
+    const out = suggest(m, allGames(), metaMap, Date.now(), localDateKey(Date.now()), { mode: pm, hidden })
     logEvent('suggestions_shown', { minutes: m, mode: pm, appIds: out.map((s) => s.appId) })
     return out
   })
@@ -410,7 +428,7 @@ function registerIpc(): void {
   ipcMain.handle('addPlan', (_e, appId: number, when: PlanWhen) => {
     const id = Math.floor(Number(appId))
     const w: PlanWhen = ['today', 'tomorrow', 'weekend', 'someday'].includes(when) ? when : 'someday'
-    const g = library.get().games.find((x) => x.appId === id)
+    const g = allGames().find((x) => x.appId === id)
     if (!g) return
     plans.update((p) => (p.list = upsertPlan(p.list, { appId: id, name: g.name, when: w }, Date.now())))
     logEvent('plan_added', { appId: id, when: w, installed: g.installed ?? null })
@@ -433,7 +451,80 @@ function registerIpc(): void {
     const id = Math.floor(Number(appId))
     if (!id) return
     logEvent(fromSuggestion ? 'suggestion_accepted' : 'game_launched', { appId: id })
+    if (id < 0) {
+      const g = findCustom(id)
+      if (g && !launchCustom(g, openExternalSafe)) notify(`Couldn't start ${g.name}`, 'Its program file was moved or uninstalled. Edit the game in your Library to pick it again.')
+      return
+    }
     openExternalSafe(`steam://rungameid/${id}`)
+  })
+
+  // ---- Games added by the user ----
+  ipcMain.handle('pickExe', async () => {
+    const win = process.platform === 'win32'
+    const r = await dialog.showOpenDialog({
+      title: 'Choose the game\'s program',
+      properties: ['openFile'],
+      filters: win ? [{ name: 'Programs', extensions: ['exe'] }] : [{ name: 'Applications', extensions: ['app'] }, { name: 'All files', extensions: ['*'] }]
+    })
+    const p = r.filePaths[0]
+    if (r.canceled || !p) return null
+    // On macOS an .app is a folder; its running process is named after the bundle.
+    const processName = (p.endsWith('.app') ? basename(p, '.app') : basename(p)).toLowerCase()
+    return { path: p, processName, suggestedName: nameFromPath(p) }
+  })
+  ipcMain.handle('listRunningApps', () => listRunningApps())
+  ipcMain.handle('scanLaunchers', () => scanLaunchers(customGames.get().list))
+  ipcMain.handle('pickArt', async () => {
+    const r = await dialog.showOpenDialog({ title: 'Choose cover art', properties: ['openFile'], filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp'] }] })
+    return r.canceled ? null : r.filePaths[0] ?? null
+  })
+  ipcMain.handle('saveCustomGame', (_e, input: CustomGameInput) => {
+    try {
+      const g = normalize(input, customGames.get().list, Date.now())
+      if (input.removeArt) {
+        rmSync(artFile(g.id), { force: true })
+        g.artVersion = null
+      }
+      if (input.artPath) {
+        saveArt(g.id, String(input.artPath))
+        g.artVersion = Date.now()
+      }
+      customGames.update((c) => {
+        c.list = [...c.list.filter((x) => x.id !== g.id), g]
+      })
+      logEvent(input.id === undefined ? 'custom_game_added' : 'custom_game_edited', { source: g.source, style: g.style, modes: g.modes })
+      engine.refresh()
+      broadcast()
+      return { ok: true, value: g }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  })
+  ipcMain.handle('importCustomGames', (_e, list: FoundGame[]) => {
+    let added = 0
+    for (const f of (Array.isArray(list) ? list : []).slice(0, 200)) {
+      try {
+        const g = normalize({ ...f, id: undefined }, customGames.get().list, Date.now())
+        customGames.update((c) => c.list.push(g))
+        added++
+      } catch {
+        /* skip duplicates or bad entries */
+      }
+    }
+    logEvent('custom_games_imported', { count: added })
+    engine.refresh()
+    broadcast()
+    return added
+  })
+  ipcMain.handle('removeCustomGame', (_e, id: number) => {
+    const n = Math.floor(Number(id))
+    if (n >= 0) return
+    customGames.update((c) => (c.list = c.list.filter((g) => g.id !== n)))
+    plans.update((p) => (p.list = p.list.filter((x) => x.appId !== n)))
+    rmSync(artFile(n), { force: true })
+    logEvent('custom_game_removed')
+    broadcast()
   })
 
   ipcMain.handle('requestExtension', (_e, phrase: string) => {
@@ -476,6 +567,11 @@ function registerIpc(): void {
 app.on('second-instance', () => showMain())
 
 app.whenReady().then(() => {
+  protocol.handle('cp-art', (req) => {
+    const id = Number(new URL(req.url).pathname.slice(1))
+    const f = Number.isInteger(id) && id < 0 ? artFile(id) : ''
+    return f && existsSync(f) ? net.fetch(pathToFileURL(f).href) : new Response('Not found', { status: 404 })
+  })
   if (process.platform === 'win32') app.setAppUserModelId('app.checkpoint.companion')
   Menu.setApplicationMenu(null)
   registerIpc()

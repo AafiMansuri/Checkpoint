@@ -1,7 +1,9 @@
 // Detects which Steam game is running.
 // Windows: Steam writes the running game's App ID to HKCU\Software\Valve\Steam\RunningAppID (0 = none).
-// Other OSes: real detection isn't implemented yet; the demo "simulated session" works everywhere.
+// Games the user added (Epic, Riot, GOG, standalone) are spotted in the running-process list,
+// on any OS. The demo "simulated session" works everywhere too.
 import { execFile } from 'node:child_process'
+import { closeCustom, detectCustom, findCustom } from './customGames'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -33,11 +35,22 @@ export interface Detection {
 
 export async function detect(): Promise<Detection> {
   if (simulated !== null) return { appId: simulated, simulated: true, steamDetected: isWin }
-  if (!isWin) return { appId: null, simulated: false, steamDetected: false }
-  const v = await regQuery('HKCU\\Software\\Valve\\Steam', 'RunningAppID')
-  if (v === null) return { appId: null, simulated: false, steamDetected: false }
-  const id = v.startsWith('0x') ? parseInt(v, 16) : parseInt(v, 10)
-  return { appId: id > 0 ? id : null, simulated: false, steamDetected: true }
+  let steamDetected = false
+  let appId: number | null = null
+  if (isWin) {
+    const v = await regQuery('HKCU\\Software\\Valve\\Steam', 'RunningAppID')
+    if (v !== null) {
+      steamDetected = true
+      const id = v.startsWith('0x') ? parseInt(v, 16) : parseInt(v, 10)
+      appId = id > 0 ? id : null
+    }
+  }
+  // Steam games win; otherwise look for a game the user added.
+  if (appId === null) {
+    const custom = await detectCustom()
+    if (custom) appId = custom.id
+  }
+  return { appId, simulated: false, steamDetected }
 }
 
 /** Finds a game's install folder by reading Steam's library manifests. */
@@ -76,6 +89,11 @@ function powershell(script: string, env: Record<string, string>): Promise<void> 
  * then forcefully after a short wait if it's still running.
  */
 export async function closeGame(appId: number): Promise<boolean> {
+  const custom = appId < 0 ? findCustom(appId) : undefined
+  if (custom) {
+    await closeCustom(custom)
+    return true
+  }
   if (!isWin) return false
   const dir = await installDir(appId)
   if (!dir) return false

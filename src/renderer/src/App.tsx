@@ -1,7 +1,7 @@
 import clsx from 'clsx'
 import { useEffect, useState } from 'react'
 import type { AppState } from '@shared/types'
-import { api, fmtMin, Logo } from './components/ui'
+import { api, fmtMin, Logo, setCustomArt } from './components/ui'
 import Alarm from './screens/Alarm'
 import History from './screens/History'
 import Home from './screens/Home'
@@ -36,6 +36,7 @@ export default function App() {
   const isAlarm = window.location.hash.startsWith('#/alarm')
 
   if (!state) return <div className="flex h-full items-center justify-center label text-mute">Loading…</div>
+  setCustomArt(state.customGames)
   if (isAlarm) return <Alarm state={state} />
   if (!state.settings.onboarded) return <Onboarding state={state} />
 

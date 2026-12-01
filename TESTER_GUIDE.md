@@ -14,6 +14,7 @@ Thanks for helping test! Setup takes about 5 minutes. You'll need a Windows PC w
 
 - **Home:** check how much time you have left today and this week.
 - **What to play:** pick an amount of time and see if the suggestions make sense. Tell us when they don't!
+- **Games outside Steam:** in **Library → Add a game**, try *Find installed games* if you use Epic, GOG or Riot, or *Pick from running apps* for anything else. Then play it and check that Home shows it as *Now playing*.
 - **Plan ahead:** hit **Plan** on a game you don't have installed and pick *Tomorrow*. It shows under **Up next** on Home, with an Install button and a reminder notification.
 - **The alarm:** to see it without waiting hours, open **Settings** and set the school-night/weekend limit to a couple of minutes more than you've played today, then launch any game. Try the 15-minute extension too.
 <p align="center"><img src="docs/screenshots/alarm.jpg" alt="The alarm window" width="320"></p>

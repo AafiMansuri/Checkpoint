@@ -1,7 +1,7 @@
 import clsx from 'clsx'
 import { CalendarPlus } from 'lucide-react'
 import { createPortal } from 'react-dom'
-import type { Plan, PlanWhen } from '@shared/types'
+import type { CustomGame, Plan, PlanWhen } from '@shared/types'
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
 
 export const api = window.checkpoint
@@ -38,8 +38,53 @@ const ART: Record<'header' | 'capsule' | 'hero', string[]> = {
   hero: ['library_hero.jpg', 'header.jpg']
 }
 
+// Cover art for games the user added (negative IDs): id -> art version, or null for none.
+const customArt = new Map<number, { version: number | null; name: string }>()
+export function setCustomArt(list: CustomGame[]): void {
+  customArt.clear()
+  for (const g of list) customArt.set(g.id, { version: g.artVersion, name: g.name })
+}
+
+/** A generated title card for games without art: a gradient picked from the name, plus its initials. */
+function TitleCard({ appId, kind, className, children }: { appId: number; kind: 'header' | 'capsule' | 'hero'; className?: string; children?: ReactNode }) {
+  const name = customArt.get(appId)?.name ?? 'Game'
+  let h = 0
+  for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0
+  const hues = [[262, 300], [200, 262], [320, 350], [160, 210], [20, 330]][h % 5]
+  const words = name.split(/\s+/).filter((w) => w && !/^(of|the|a|an|and|&|-|:)$/i.test(w))
+  const initials = words.slice(0, 2).map((w) => w[0]).join('').toUpperCase()
+  return (
+    <div
+      className={clsx('overflow-hidden', !/\babsolute\b/.test(className ?? '') && 'relative', className)}
+      style={{ background: `linear-gradient(135deg, hsl(${hues[0]} 55% 22%), hsl(${hues[1]} 60% 12%))` }}
+    >
+      <div className="stripes absolute inset-0 opacity-60" />
+      <div className={clsx('absolute inset-0 flex items-center justify-center font-display font-bold text-white/85', kind === 'capsule' ? 'pb-16 text-6xl' : 'text-4xl')}>{initials}</div>
+      {children}
+    </div>
+  )
+}
+
 /** Steam art with a fallback chain (not every game has every image type). */
 export function GameArt({ appId, kind = 'header', className, children }: { appId: number; kind?: 'header' | 'capsule' | 'hero'; className?: string; children?: ReactNode }) {
+  if (appId < 0) return <CustomArt appId={appId} kind={kind} className={className}>{children}</CustomArt>
+  return <SteamArt appId={appId} kind={kind} className={className}>{children}</SteamArt>
+}
+
+function CustomArt({ appId, kind, className, children }: { appId: number; kind: 'header' | 'capsule' | 'hero'; className?: string; children?: ReactNode }) {
+  const [failed, setFailed] = useState(false)
+  const v = customArt.get(appId)?.version ?? null
+  useEffect(() => setFailed(false), [appId, v])
+  if (v === null || failed) return <TitleCard appId={appId} kind={kind} className={className}>{children}</TitleCard>
+  return (
+    <div className={clsx('overflow-hidden bg-raise', !/\babsolute\b/.test(className ?? '') && 'relative', className)}>
+      <img src={`cp-art://game/${appId}?v=${v}`} onError={() => setFailed(true)} className="absolute inset-0 h-full w-full object-cover" alt="" draggable={false} />
+      {children}
+    </div>
+  )
+}
+
+function SteamArt({ appId, kind = 'header', className, children }: { appId: number; kind?: 'header' | 'capsule' | 'hero'; className?: string; children?: ReactNode }) {
   const [step, setStep] = useState(0)
   useEffect(() => setStep(0), [appId, kind])
   const files = ART[kind]

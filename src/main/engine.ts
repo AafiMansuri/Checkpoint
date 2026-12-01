@@ -2,7 +2,8 @@
 // and drives the warning → alarm → (optional) close flow.
 import { randomUUID } from 'node:crypto'
 import { closeGame, detect, getSimulated, setSimulated } from './detector'
-import { daily, library, logEvent, sessions, settings } from './store'
+import { allGames } from './customGames'
+import { daily, logEvent, sessions, settings } from './store'
 import { computeUsage, localDateKey, type Usage } from './time'
 import { EXTENSION_MINUTES, type AlarmPhase, type Session } from '../shared/types'
 
@@ -36,7 +37,7 @@ let alarm: AlarmState = { phase: 'none', startedAt: null, closeAt: null, reason:
 let lastUsage: Usage | null = null
 
 export function gameName(appId: number): string {
-  return library.get().games.find((g) => g.appId === appId)?.name ?? `Steam game ${appId}`
+  return allGames().find((g) => g.appId === appId)?.name ?? (appId < 0 ? 'Your game' : `Steam game ${appId}`)
 }
 
 function today() {
